@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test/shots/
+test/shots2/
+test/shots3/
+test/vis/
+test/texdump/
+test/results*.json
