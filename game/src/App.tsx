@@ -17,7 +17,7 @@ export default function App() {
     let g: Game | null = null, off = false;
     const boot = async () => {
       // shop signs are painted with the display font, so it has to be ready first
-      await Promise.race([Promise.all([document.fonts.load('30px Lalezar', 'نیمروز'), document.fonts.load('16px Vazirmatn', 'نیمروز')]), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
+      await Promise.race([Promise.all([document.fonts.load('30px "Vazir FD"', 'نیمروز'), document.fonts.load('700 30px "Vazir FD"', 'نیمروز'), document.fonts.load('30px Lalezar', 'نیمروز')]), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
       if (!off) setPhase('بارگذاری بافت‌ها…');
       await loadAssets();
       if (!off) setPhase('ساختن شهر، خیابان‌ها و آسمان…');

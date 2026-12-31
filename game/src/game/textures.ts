@@ -175,7 +175,7 @@ export function facades(): Record<Facade, { map: THREE.Texture; glow: THREE.Text
       // sign board
       c.fillStyle = g ? '#2a1c14' : cols[i]; c.fillRect(x + 6, 10, 122, 62);
       if (!g) { c.strokeStyle = 'rgba(255,243,212,.65)'; c.lineWidth = 3; c.strokeRect(x + 10, 14, 114, 54); }
-      c.fillStyle = '#fff6dd'; c.font = '42px Lalezar, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = '#fff6dd'; c.font = '42px "Vazir FD", Lalezar, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText(names[i], x + 67, 44, 110);
     }
     if (!g) { c.fillStyle = '#8c7c66'; c.fillRect(0, 0, SW, 8); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 8, SW, 4); }
@@ -262,7 +262,7 @@ export function signTexture(labels: { text: string; bg: string }[]) {
       const y = i * 128, gr = c.createLinearGradient(0, y, 0, y + 128); gr.addColorStop(0, l.bg); gr.addColorStop(1, '#1a1a22');
       c.fillStyle = l.bg; c.fillRect(0, y, 512, 128); c.fillStyle = gr; c.globalAlpha = 0.35; c.fillRect(0, y, 512, 128); c.globalAlpha = 1;
       c.strokeStyle = '#fff3d4'; c.lineWidth = 5; c.strokeRect(10, y + 10, 492, 108);
-      c.fillStyle = '#fff3d4'; c.font = '76px Lalezar, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = '#fff3d4'; c.font = '76px "Vazir FD", Lalezar, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.shadowColor = '#000'; c.shadowBlur = 14; c.fillText(l.text, 256, y + 68, 430); c.shadowBlur = 0;
     });
   }, false);

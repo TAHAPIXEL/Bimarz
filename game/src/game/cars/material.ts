@@ -247,9 +247,9 @@ export function plateTexture(serial: number, style: 'private' | 'taxi' | 'police
   g.fillStyle = '#fff'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.fillText('I.R.', 34, 72); g.fillText('IRAN', 34, 92);
   g.fillStyle = '#101216'; g.fillRect(392, 8, 5, 96);
   const letter = style === 'taxi' ? 'ت' : style === 'police' ? 'پ' : ['ب', 'ج', 'د', 'س', 'ص', 'ط', 'ق', 'م', 'ن', 'و'][serial % 10];
-  g.fillStyle = ink; g.textBaseline = 'middle'; g.font = '68px Lalezar, sans-serif';
+  g.fillStyle = ink; g.textBaseline = 'middle'; g.font = '68px "Vazir FD", Lalezar, sans-serif';
   g.fillText(fa(String(12 + (serial * 37) % 87)), 112, 62); g.fillText(letter, 190, 58); g.fillText(fa(String(100 + (serial * 263) % 899)), 298, 62);
-  g.font = '28px Vazirmatn, sans-serif'; g.fillText('ایران', 450, 32); g.font = '56px Lalezar, sans-serif'; g.fillText(fa(String(11 + (serial * 11) % 88)), 450, 76);
+  g.font = '28px "Vazir FD", Vazirmatn, sans-serif'; g.fillText('ایران', 450, 32); g.font = '56px "Vazir FD", Lalezar, sans-serif'; g.fillText(fa(String(11 + (serial * 11) % 88)), 450, 76);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
