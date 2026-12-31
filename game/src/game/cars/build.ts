@@ -3,6 +3,50 @@ import { col, Geo, type V3 } from '../geo';
 import { CARS, type Cols, type Kind, type Rim } from './catalog';
 import { TEX, type TexKind } from './glb';
 
+/** A small parametric cockpit for imported car meshes: dashboard, seats, wheel and headliner.
+ *  Sized so the driver's eyes look OVER the dash through the windshield. */
+function texCockpit(car: { L: number; W: number; H: number }, out: Built, wheels: { x: number; z: number; r: number }[]) {
+  const { T } = out, cx = car.W * 0.36, floorY = car.H * 0.26, dashY = car.H * 0.55, drvX = car.W * 0.17;
+  const dashZ = car.L * 0.2, seatZ = -car.L * 0.07, cabinT = car.H * 0.86;
+  // dark half-cylinder liners hugging each cut-out wheel, inside the arches
+  for (const w of wheels) {
+    for (let i = 0; i < 7; i++) {
+      const a0 = (i / 7) * Math.PI, a1 = ((i + 1) / 7) * Math.PI;
+      const p0: V3 = [w.x, w.r * 0.78 + Math.sin(a0) * w.r * 0.8, w.z + Math.cos(a0) * w.r * 0.8];
+      const p1: V3 = [w.x, w.r * 0.78 + Math.sin(a1) * w.r * 0.8, w.z + Math.cos(a1) * w.r * 0.8];
+      T.hex([[p0[0] - 0.16, p0[1], p0[2]], [p0[0] + 0.16, p0[1], p0[2]], [p1[0] + 0.16, p1[1], p1[2]], [p1[0] - 0.16, p1[1], p1[2]]],
+        [[p0[0] - 0.16, w.r * 0.5, p0[2]], [p0[0] + 0.16, w.r * 0.5, p0[2]], [p1[0] + 0.16, w.r * 0.5, p1[2]], [p1[0] - 0.16, w.r * 0.5, p1[2]]], col(0x0a0b0d), true);
+    }
+  }
+  // floor and firewall, so the cockpit never opens onto the street through the grille
+  T.box(0, floorY, 0, cx * 2.1, 0.03, car.L * 0.58, 0x14151a);
+  T.box(0, floorY + (dashY - floorY) / 2, dashZ + 0.05, cx * 2.1, dashY - floorY, 0.05, 0x191b20);
+  T.box(0, cabinT, -car.L * 0.1, cx * 1.85, 0.02, car.L * 0.34, 0x23252b); // headliner over the seats
+  // dashboard slab, low enough to see over; instruments and a centre screen sit on it
+  T.box(0, dashY, dashZ, cx * 2.05, 0.12, 0.3, 0x1e2025);
+  T.box(drvX, dashY + 0.075, dashZ - 0.05, 0.3, 0.075, 0.12, 0x0c0d10);
+  T.box(-cx * 0.5, dashY + 0.07, dashZ - 0.06, 0.18, 0.095, 0.015, 0x14283a);
+  for (const s of [-1, 1]) { // seats with backs and headrests
+    T.box(s * drvX, floorY + 0.14, seatZ, 0.44, 0.12, 0.48, 0x2a2d33);
+    T.box(s * drvX, floorY + 0.42, seatZ - 0.2, 0.44, 0.46, 0.11, 0x2a2d33);
+    T.box(s * drvX, floorY + 0.72, seatZ - 0.24, 0.22, 0.13, 0.08, 0x2a2d33);
+  }
+  // centre console between the seats
+  T.box(0, floorY + 0.2, seatZ + 0.26, 0.16, 0.18, 0.36, 0x23252b);
+}
+/** Steering wheel + column as a separate geometry for the driven car. */
+function texSteering(car: { L: number; W: number; H: number }, g: Geo) {
+  const drvX = car.W * 0.17, y = car.H * 0.56, z = car.L * 0.14, R = 0.16, tilt = 0.38;
+  const at = (a: number, r: number): V3 => [drvX + Math.cos(a) * r, y + Math.sin(a) * r * Math.cos(tilt), z + Math.sin(a) * r * Math.sin(tilt)];
+  for (let i = 0; i < 14; i++) {
+    const a0 = (i / 14) * Math.PI * 2, a1 = ((i + 1) / 14) * Math.PI * 2;
+    g.bar(at(a0, R), at(a1, R), 0.016, 0x101114);
+  }
+  for (const a of [0, Math.PI]) g.bar(at(a, 0.02), at(a, R - 0.01), 0.02, 0x1d1f24);
+  g.ball(drvX, y, z, 0.05, 0.05, 0.03, 8, 5, 0x191b1f);
+  g.bar([drvX, y, z + 0.01], [drvX, y - 0.05, z + 0.16], 0.024, 0x141518);
+}
+
 /** Vertex "part" tags read by the car shader. */
 export const PART = { body: 0, head: 1, tail: 2, inside: 3, screen: 4 } as const;
 /** Gloss: 0 rubber/fabric, 0.5 plastic, 1 chrome. */
@@ -12,7 +56,7 @@ export interface Model {
   paint: THREE.BufferGeometry; trim: THREE.BufferGeometry | null; glass: THREE.BufferGeometry | null; plate: THREE.BufferGeometry;
   steer: THREE.BufferGeometry | null;
   steerAt: V3; seat: V3; eye: V3; needle: V3;
-  wheels: { x: number; z: number; r: number; w: number; front: boolean }[];
+  wheels: { x: number; z: number; r: number; w: number; front: boolean; gi?: number }[];
   rim: Rim; halfL: number; halfW: number; roof: number;
 }
 
@@ -459,10 +503,18 @@ export function buildCar(kind: Exclude<Kind, 'moj'>, lod: 0 | 1): Model {
   if (t) { // real imported mesh, already centred, grounded and scaled to the catalog figures
     const car = CARS[kind];
     const dx = car.W * 0.17;
+    const co: Built = { P: new Geo(), T: new Geo(), G: new Geo(), steer: new Geo(), plate: new Geo() };
+    texCockpit(car, co, t.wheels);
+    texSteering(car, co.steer);
+    const trim = finish(co.T);
+    const steer = finish(co.steer);
+    steer.name = 'steerGeo';
     const m: Model = {
-      paint: t.geo, trim: null, glass: null, plate: plateGeo([0, car.H * 0.44, car.L / 2 + 0.02], [0, car.H * 0.44, -car.L / 2 - 0.02]),
-      steer: null, steerAt: [dx, car.H * 0.58, car.L * 0.1], seat: [dx, car.H * 0.4, 0.06], eye: [dx, car.H * 0.62, car.L * 0.16], needle: [0, 0, 0],
-      wheels: [], rim: 'sport', halfL: car.L / 2, halfW: car.W / 2, roof: car.H,
+      paint: t.geo, trim, glass: null, plate: plateGeo([0, car.H * 0.44, car.L / 2 + 0.02], [0, car.H * 0.44, -car.L / 2 - 0.02]),
+      steer, steerAt: [0, 0, 0], seat: [dx, car.H * 0.4, -car.L * 0.07],
+      // driver's eyes: behind the dash, at eye height — the real interior surrounds them
+      eye: [dx, car.H * 0.74, car.L * 0.045], needle: [0, 0, 0],
+      wheels: t.wheels, rim: 'sport', halfL: car.L / 2, halfW: car.W / 2, roof: car.H,
     };
     cache.set(key, m); return m;
   }

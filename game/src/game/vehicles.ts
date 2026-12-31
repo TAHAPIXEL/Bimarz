@@ -173,6 +173,8 @@ export class Fleet {
   group = new THREE.Group();
   private sets = {} as Record<Road, Set_>;
   private wheels = {} as Record<Rim, { tyre: THREE.InstancedMesh; rim: THREE.InstancedMesh }>;
+  /** per-kind cut-out wheel geometry meshes for imported cars (4 geometries each) */
+  private texWheels = {} as Record<Road, THREE.InstancedMesh[]>;
   private lights: THREE.InstancedMesh; private beams: THREE.InstancedMesh; private blob: THREE.InstancedMesh;
   private boat: { paint: THREE.InstancedMesh; trim: THREE.InstancedMesh };
   private driver: { shirt: THREE.InstancedMesh; skin: THREE.InstancedMesh };
@@ -193,6 +195,21 @@ export class Fleet {
     for (const style of ['cover', 'steel', 'five', 'multi', 'split', 'sport', 'moto'] as Rim[]) {
       const g = buildWheel(style, 1);
       this.wheels[style] = { tyre: this.inst(g.tyre, tyreMat, WCAP, false), rim: this.inst(g.rim, rimMat, WCAP, false) };
+    }
+    // spinning wheels cut from the imported meshes; no instance colour, so rims keep their baked finish
+    for (const k in CARS) {
+      const t = TEX[k as TexKind];
+      if (t && t.wheelGeos.length) {
+        const mat = carTexMaterial(t, CARS[k as keyof typeof CARS].L / 2, CARS[k as keyof typeof CARS].W / 2);
+        this.texWheels[k as Road] = t.wheelGeos.map((g) => {
+          const wg = new THREE.BufferGeometry();
+          for (const n in g.attributes) wg.setAttribute(n, g.attributes[n]);
+          if (g.index) wg.setIndex(g.index);
+          wg.setAttribute('aDmg', new THREE.InstancedBufferAttribute(new Float32Array(WCAP * 4), 4));
+          wg.setAttribute('aState', new THREE.InstancedBufferAttribute(new Float32Array(WCAP * 2), 2));
+          return this.inst(wg, mat, WCAP, false);
+        });
+      }
     }
     const bg = boatGeo();
     this.boat = { paint: this.inst(bg.paint, snowLambert({ vertexColors: true, snow: false }), 6), trim: this.inst(bg.trim, snowLambert({ vertexColors: true, snow: false }), 6) };
@@ -281,7 +298,7 @@ export class Fleet {
   setReflections(on: boolean) { this.beams.visible = on; }
 
   render(list: Vehicle[], t: number, night: number, cam: { x: number; z: number }, far: number, w: World) {
-    const cnt = {} as Record<string, number>, wc = {} as Record<string, number>;
+    const cnt = {} as Record<string, number>, wc = {} as Record<string, number>, twc = {} as Record<string, number>;
     let li = 0, bi = 0, si = 0, di = 0, boats = 0, heroUsed = false;
     const { M, B, W, T } = this;
     const light = (x: number, y: number, z: number, sx: number, sy: number, sz: number, hex: number) => {
@@ -318,16 +335,31 @@ export class Fleet {
       set.state.setXY(i, lit, !v.dead && v.braking && v.driver ? 1 : 0);
       const m = set.model;
       if (si < 60) { W.makeRotationY(v.h).scale(this.v.set(S.W * (S.bike ? 1.3 : 1), 1, S.L)).setPosition(v.x, w.groundH(v.x, v.z) + 0.06, v.z); this.blob.setMatrixAt(si++, W); }
-      const wheelSet = this.wheels[m.rim]; let wi = wc[m.rim] ?? 0;
-      for (const wh of m.wheels) {
-        if (wi >= WCAP) break;
-        W.makeRotationY(wh.front ? v.steer * 0.5 : 0).multiply(T.makeRotationX(v.spin));
-        if (wh.x < 0) W.multiply(FLIP);
-        W.scale(this.v.set(wh.w, wh.r, wh.r)).setPosition(wh.x, wh.r, wh.z).premultiply(M);
-        wheelSet.tyre.setMatrixAt(wi, W); wheelSet.rim.setMatrixAt(wi++, W);
+      if (set.tex && this.texWheels[v.kind]) {
+        // real wheels cut from the mesh: spin and steer in place, no mirroring (baked orientation is already correct)
+        const tw = this.texWheels[v.kind];
+        for (const wh of m.wheels) {
+          const mesh = tw[wh.gi ?? 0];
+          if (!mesh) continue;
+          const key = v.kind + wh.gi, wi = twc[key] ?? 0;
+          if (wi >= WCAP) continue;
+          W.makeRotationY(wh.front ? v.steer * 0.5 : 0).multiply(T.makeRotationX(v.spin));
+          W.scale(this.v.set(wh.w, wh.r, wh.r)).setPosition(wh.x, wh.r, wh.z).premultiply(M);
+          mesh.setMatrixAt(wi, W);
+          twc[key] = wi + 1;
+        }
+      } else {
+        const wheelSet = this.wheels[m.rim]; let wi = wc[m.rim] ?? 0;
+        for (const wh of m.wheels) {
+          if (wi >= WCAP) break;
+          W.makeRotationY(wh.front ? v.steer * 0.5 : 0).multiply(T.makeRotationX(v.spin));
+          if (wh.x < 0) W.multiply(FLIP);
+          W.scale(this.v.set(wh.w, wh.r, wh.r)).setPosition(wh.x, wh.r, wh.z).premultiply(M);
+          wheelSet.tyre.setMatrixAt(wi, W); wheelSet.rim.setMatrixAt(wi++, W);
+        }
+        wc[m.rim] = wi;
       }
-      wc[m.rim] = wi;
-      if (v.driver && !S.bike && !v.dead && di < 40 && !(isHero && this.cockpit) && Math.abs(v.x - cam.x) < 80 && Math.abs(v.z - cam.z) < 80) {
+      if (v.driver && !S.bike && !set.tex && !v.dead && di < 40 && !(isHero && this.cockpit) && Math.abs(v.x - cam.x) < 80 && Math.abs(v.z - cam.z) < 80) {
         W.makeTranslation(m.seat[0], m.seat[1], m.seat[2] - 0.04).premultiply(B);
         this.driver.shirt.setMatrixAt(di, W); this.driver.skin.setMatrixAt(di, W); this.driver.shirt.setColorAt(di, this.col.setHex(v.driver.look.shirt)); this.driver.skin.setColorAt(di++, this.col.setScalar(1));
       }
@@ -345,20 +377,26 @@ export class Fleet {
         const on = v.siren && Math.floor(t * 7) % 2, y = S.H + 0.11, z = -0.1;
         light(0.3, y, z, 0.42, 0.1, 0.22, v.siren ? (on ? 0xff3322 : 0x551512) : 0x8a2a22); light(-0.3, y, z, 0.42, 0.1, 0.22, v.siren ? (on ? 0x123055 : 0x3aa0ff) : 0x23508a);
       }
-      // imported meshes have their lamps baked, so glow boxes stand in for head / tail lights at night
-      if (set.tex && v.driver && night > 0.3) {
-        const fx = S.L * 0.5 - 0.04, hx = S.W * 0.31, ly = S.H * 0.44, tc = v.braking ? 0xff3512 : 0x7e1006;
-        light(hx, ly, fx, 0.18, 0.08, 0.06, 0xfff1cf); light(-hx, ly, fx, 0.18, 0.08, 0.06, 0xfff1cf);
-        light(hx, ly, -S.L * 0.5 + 0.04, 0.16, 0.07, 0.06, tc); light(-hx, ly, -S.L * 0.5 + 0.04, 0.16, 0.07, 0.06, tc);
+      // imported meshes have their lamps baked, so glow boxes stand in for head / tail lights at night.
+      // Lights break: each pair dims with the damage of its end, flickers past half damage and dies with the car.
+      if (set.tex && v.driver && night > 0.3 && !v.dead) {
+        const kF = clamp(1 - v.dmg[0] * 1.5, 0, 1), kT = clamp(1 - v.dmg[1] * 1.5, 0, 1);
+        const flickF = v.dmg[0] > 0.5 && Math.sin(t * 29 + v.id * 7) > 0.55 ? 0.25 : 1;
+        const flickT = v.dmg[1] > 0.5 && Math.sin(t * 31 + v.id * 5) > 0.55 ? 0.25 : 1;
+        const fx = S.L * 0.5 - 0.04, hx = S.W * 0.31, ly = S.H * 0.44;
+        const hS = 0.18 * kF * flickF, tS = 0.16 * kT * flickT, tc = v.braking ? 0xff3512 : 0x7e1006;
+        if (hS > 0.01) { light(hx, ly, fx, hS, 0.08 * kF, 0.06, 0xfff1cf); light(-hx, ly, fx, hS, 0.08 * kF, 0.06, 0xfff1cf); }
+        if (tS > 0.01) { light(hx, ly, -S.L * 0.5 + 0.04, tS, 0.07 * kT, 0.06, tc); light(-hx, ly, -S.L * 0.5 + 0.04, tS, 0.07 * kT, 0.06, tc); }
       }
-      if (v.kind === 'taxi') light(0, S.H + 0.08, -0.05, 0.34, 0.1, 0.15, night > 0.3 && v.driver ? 0xffe37a : 0xf2b50c);
-      if (night > 0.3 && v.driver && bi < 40) { W.makeRotationY(v.h).setPosition(v.x, v.y + 0.12, v.z); this.beams.setMatrixAt(bi++, W); }
+      if (v.kind === 'taxi' && !v.dead) light(0, S.H + 0.08, -0.05, 0.34, 0.1, 0.15, night > 0.3 && v.driver ? 0xffe37a : 0xf2b50c);
+      if (night > 0.3 && v.driver && !v.dead && bi < 40) { W.makeRotationY(v.h).setPosition(v.x, v.y + 0.12, v.z); this.beams.setMatrixAt(bi++, W); }
     }
     const flush = (m: THREE.InstancedMesh, n: number) => { m.count = n; if (!n) return; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; };
     const flushSet = (s: Set_, n: number) => { flush(s.paint, n); if (s.trim) flush(s.trim, n); if (s.glass) flush(s.glass, n); if (s.plate) flush(s.plate, n); if (n) { s.dmg.needsUpdate = true; s.state.needsUpdate = true; } };
     for (const k in this.sets) flushSet(this.sets[k as Road], cnt[k] ?? 0);
     if (this.hero) { flushSet(this.hero.set, heroUsed ? 1 : 0); if (this.hero.steer) this.hero.steer.visible = this.hero.needle!.visible = heroUsed; }
     for (const k in this.wheels) { const s = this.wheels[k as Rim]; flush(s.tyre, wc[k] ?? 0); flush(s.rim, wc[k] ?? 0); }
+    for (const k in this.texWheels) for (const [gi, mesh] of this.texWheels[k as Road].entries()) flush(mesh, twc[k + gi] ?? 0);
     flush(this.boat.paint, boats); flush(this.boat.trim, boats); flush(this.driver.shirt, di); flush(this.driver.skin, di);
     flush(this.lights, li); flush(this.beams, bi); flush(this.blob, si);
   }

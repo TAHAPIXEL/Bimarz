@@ -71,7 +71,18 @@ export class Showroom {
     const w = buildWheel(model.rim, 0);
     const rm = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.8, roughness: 0.26, side: THREE.DoubleSide }), tm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, envMapIntensity: 0.4, side: THREE.DoubleSide });
     this.owned.push(rm, tm, w.rim, w.tyre);
-    for (const wh of model.wheels) {
+    if (t && t.wheelGeos.length) {
+      // the real cut-out wheels, textured with the car's own bake
+      const wm = carTexMaterial(t, model.halfL, model.halfW);
+      this.owned.push(wm);
+      for (const wh of t.wheels) {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(t.wheelGeos[wh.gi], wm));
+        g.position.set(wh.x, wh.r, wh.z); g.scale.set(wh.w, wh.r, wh.r);
+        if (wh.front) g.rotation.y = 0.32;
+        this.car.add(g); this.wheels.push(g);
+      }
+    } else for (const wh of model.wheels) {
       const g = new THREE.Group(); g.add(new THREE.Mesh(w.tyre, tm), new THREE.Mesh(w.rim, rm));
       g.position.set(wh.x, wh.r, wh.z); g.scale.set(wh.w, wh.r, wh.r); if (wh.x < 0) g.rotation.y = Math.PI;
       if (wh.front && model.wheels.length) g.rotation.y += 0.32;

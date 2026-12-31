@@ -47,7 +47,18 @@ export class Sound {
   }
   weather(rain: number, snow: number, wind: number) { if (!this.ctx) return; const t = this.ctx.currentTime; this.rainG?.gain.setTargetAtTime(rain * 0.15 + snow * 0.02, t, 0.5); this.windG?.gain.setTargetAtTime((rain * 0.5 + snow * 0.35) * (0.35 + Math.abs(wind) * 0.5) * 0.16, t, 0.7); }
   thunder() { this.burst(2.4, 240, 0.55); this.burst(0.9, 1100, 0.22); this.tone(46, 2, 0.35, 'sine', 0, 24); }
-  dispose() { clearInterval(this.timer); for (const t of this.tracks) t.el.pause(); void this.ctx?.close(); this.ctx = null; }
+  /** Stop absolutely everything: tracks, oscillators, ambient loops, then close the context. */
+  shutdown() {
+    clearInterval(this.timer); this.timer = 0;
+    for (const tr of this.tracks) { try { tr.el.pause(); tr.el.src = ''; } catch { /* already gone */ } }
+    this.tracks = []; this.fileStation = -1;
+    if (this.ctx) {
+      try { this.ctx.currentTime; } catch { /* closed */ }
+      void this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+  }
+  dispose() { this.shutdown(); }
   pause(p: boolean) { if (p) for (const t of this.tracks) t.el.pause(); if (this.ctx) void (p ? this.ctx.suspend() : this.ctx.resume()); }
   mute(m: boolean) { this.muted = m; if (this.ctx) this.out.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.05); }
 

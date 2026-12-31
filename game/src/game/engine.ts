@@ -66,7 +66,7 @@ export class Game {
   private autoScale = 1; private fps = 60; private fpsT = 0; private far = 300; private w = 1; private h = 1; private down: 'wasted' | 'busted' | null = null; private result: Hud['result'] = null; private shop: Hud['shop'] = null; private disposed = false;
   private brief: (Brief & { m: Mission }) | null = null; private card: Hud['card'] = null; private wasWet = false; private wasSnow = false; private wKind: WeatherKind = 'clear'; private dprNow = 1;
   private room: Showroom | null = null; private garageFrom: Mode = 'menu'; cockpit = false; private lookOff = 0; private lookUp = -0.06;
-  private onKey: (e: KeyboardEvent) => void; private offKey: (e: KeyboardEvent) => void; private onVis: () => void; private onResize: () => void;
+  private onKey: (e: KeyboardEvent) => void; private offKey: (e: KeyboardEvent) => void; private onVis: () => void; private onResize: () => void; private onLeave: () => void;
 
   constructor(private canvas: HTMLCanvasElement) {
     let s: Save | null = null;
@@ -97,6 +97,9 @@ export class Game {
     this.onVis = () => { this.keys.clear(); if (document.hidden && this.mode === 'play') this.setMode('paused'); };
     this.onResize = () => this.resize();
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.offKey); document.addEventListener('visibilitychange', this.onVis); addEventListener('blur', this.onVis); addEventListener('resize', this.onResize);
+    // leaving the page must never leave sound behind
+    this.onLeave = () => { this.sound.shutdown(); };
+    addEventListener('pagehide', this.onLeave); addEventListener('beforeunload', this.onLeave);
     this.applyGfx(); this.weather.force(this.gfx.weather === 'auto' ? null : this.gfx.weather as WeatherKind);
     this.last = performance.now();
     for (let i = 0; i < 12; i++) { this.spawnTraffic(true); this.spawnCiv(true); }
@@ -111,6 +114,7 @@ export class Game {
   dispose() {
     this.disposed = true; cancelAnimationFrame(this.raf); this.sound.dispose();
     removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.offKey); document.removeEventListener('visibilitychange', this.onVis); removeEventListener('blur', this.onVis); removeEventListener('resize', this.onResize);
+    removeEventListener('pagehide', this.onLeave); removeEventListener('beforeunload', this.onLeave);
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); this.room?.dispose(); this.sky.dispose(); this.post.dispose(); this.r.dispose();
   }
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f); }; };
