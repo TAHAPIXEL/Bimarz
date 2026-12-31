@@ -1,0 +1,32 @@
+/* E2E: playback resumes at the exact cut point after leaving/re-entering a car. */
+const { chromium: pw } = require('playwright-core');
+const spartacus = require('@sparticuz/chromium').default;
+(async () => {
+  const browser = await pw.launch({ executablePath: await spartacus.executablePath(), args: [...spartacus.args, '--use-gl=angle', '--use-angle=swiftshader'], headless: true, timeout: 60000 });
+  const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e).slice(0, 150)));
+  await page.goto('http://127.0.0.1:4173/#debug', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForFunction('!!window.game', null, { timeout: 180000, polling: 500 });
+  await page.evaluate(() => { const g = window.game; g.play(false); g.setCtl({ footSeen: true, carSeen: true }); g.openGarage(); });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { const g = window.game; g.garageSet({ kind: 'samand' }); g.closeGarage(); g.driveFromGarage(); });
+  await page.mouse.click(320, 250);
+  await page.waitForTimeout(2600);
+  const a = await page.evaluate(() => { const g = window.game, el = g.sound.tracks[g.sound.pos[g.sound.station]].el; return { st: g.sound.station, idx: g.sound.pos[g.sound.station], t: +el.currentTime.toFixed(2), paused: el.paused }; });
+  console.log('CAR1', JSON.stringify(a));
+  await page.evaluate(() => { window.game.action(); });
+  await page.waitForTimeout(900);
+  const b = await page.evaluate(() => { const g = window.game, el = g.sound.tracks[g.sound.pos[g.sound.station]].el; return { paused: el.paused, t: +el.currentTime.toFixed(2), st: g.sound.station }; });
+  console.log('ON-FOOT', JSON.stringify(b));
+  await page.evaluate(() => { window.game.action(); });
+  await page.waitForTimeout(600);
+  const c0 = await page.evaluate(() => ({ hasCar: !!window.game.me.car }));
+  await page.waitForTimeout(1500);
+  const d = await page.evaluate(() => { const g = window.game, el = g.sound.tracks[g.sound.pos[g.sound.station]].el; return { st: g.sound.station, idx: g.sound.pos[g.sound.station], t: +el.currentTime.toFixed(2), paused: el.paused }; });
+  console.log('CAR2', JSON.stringify(d));
+  console.log('RESUME', d.st === a.st && d.idx === a.idx && !d.paused && d.t >= b.t ? 'OK' : 'FAIL');
+  console.log('ERRORS(' + errors.length + ')');
+  await browser.close();
+  console.log('DONE');
+})().catch((e) => { console.error('CRASH', String(e).slice(0, 200)); process.exit(1); });

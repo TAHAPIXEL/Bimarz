@@ -70,11 +70,14 @@ export class Sound {
     this.pending.forEach((url) => {
       const el = new Audio(); el.src = url; el.preload = 'auto'; el.loop = false;
       const g = c.createGain(); g.gain.value = 0.55;
-      try { c.createMediaElementSource(el).connect(g); g.connect(this.out); } catch { /* element already bound */ }
+      // exaggerated comedy bass: warm low-shelf plus a fat sub kick around 55 Hz
+      const bass = c.createBiquadFilter(); bass.type = 'lowshelf'; bass.frequency.value = 110; bass.gain.value = 15;
+      const sub = c.createBiquadFilter(); sub.type = 'peaking'; sub.frequency.value = 55; sub.Q.value = 0.9; sub.gain.value = 9;
+      try { c.createMediaElementSource(el).connect(g); g.connect(bass); bass.connect(sub); sub.connect(this.out); } catch { /* element already bound */ }
       el.addEventListener('ended', () => {
         // the same network keeps playing: when a track ends, the next one starts, in order
         const s = this.station, cur = this.tracks[this.pos[s]];
-        if (cur && cur.el === el) { this.lastIdx = this.pos[s]; this.pos[s] = (this.pos[s] + 1) % this.tracks.length; if (this.inCar) this.playCurrent(); }
+        if (cur && cur.el === el) { this.lastIdx = this.pos[s]; this.pos[s] = (this.pos[s] + 1) % this.tracks.length; if (this.inCar) this.playFromStart(); }
       });
       this.tracks.push({ el, g });
     });
@@ -83,7 +86,14 @@ export class Sound {
   stationName() { return this.names[this.station] ?? ''; }
   /** Track count == network count (0 until the uploads are registered). */
   get stationCount() { return this.tracks.length; }
+  /** Keep playing the current track of the tuned network exactly where it left off (car re-entry). */
   private playCurrent() {
+    const el = this.tracks[this.pos[this.station]]?.el;
+    if (!el) return;
+    void el.play().catch(() => {}); this.lastIdx = this.pos[this.station];
+  }
+  /** Start the tuned network's current track from the beginning (track end / manual tuning). */
+  private playFromStart() {
     const el = this.tracks[this.pos[this.station]]?.el;
     if (!el) return;
     el.currentTime = 0; void el.play().catch(() => {}); this.lastIdx = this.pos[this.station];
