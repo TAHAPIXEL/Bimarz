@@ -181,12 +181,11 @@ const FRAG_TINT = /* glsl */`
 #endif
 `;
 
-/** Material for a real car mesh: baked base/normal/metal-rough textures + the shared crumple & weather shaders.
- *  FrontSide: from the cockpit the outward-facing glass quads are culled, so you look through the windows. */
+/** Material for a real car mesh: baked base/normal/metal-rough textures + the shared crumple & weather shaders. */
 export function carTexMaterial(t: TexCar, halfL: number, halfW: number): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({
     map: t.map, normalMap: t.normalMap ?? undefined, roughnessMap: t.mrMap ?? undefined, metalnessMap: t.mrMap ?? undefined,
-    metalness: 1, roughness: 1, envMapIntensity: 1.15, side: THREE.FrontSide,
+    metalness: 1, roughness: 1, envMapIntensity: 1.15, side: THREE.DoubleSide,
   });
   m.customProgramCacheKey = () => 'cartex-' + t.tint;
   m.onBeforeCompile = (sh) => {
