@@ -83,7 +83,7 @@ export class Sound {
     });
   }
   /** Name of the network the radio is tuned to (for the HUD). */
-  stationName() { return this.names[this.station] ?? ''; }
+  stationName() { return this.station >= this.tracks.length ? 'رادیو خاموش' : this.names[this.station] ?? ''; }
   /** Track count == network count (0 until the uploads are registered). */
   get stationCount() { return this.tracks.length; }
   /** Keep playing the current track of the tuned network exactly where it left off (car re-entry). */
@@ -98,13 +98,17 @@ export class Sound {
     if (!el) return;
     el.currentTime = 0; void el.play().catch(() => {}); this.lastIdx = this.pos[this.station];
   }
-  /** Tune to the next network; never the track the player just heard. */
+  /** Tune to the next network (or OFF); never the track the player just heard. */
   nextStation() {
     if (this.tracks.length < 2) return;
     for (const tr of this.tracks) tr.el.pause();
-    this.station = (this.station + 1) % this.tracks.length;
-    while (this.pos[this.station] === this.lastIdx) this.pos[this.station] = (this.pos[this.station] + 1) % this.tracks.length;
-    if (this.inCar) this.playCurrent(); else this.lastIdx = -1;
+    const prev = this.station;
+    this.station = (this.station + 1) % (this.tracks.length + 1); // last slot = OFF
+    if (this.station < this.tracks.length) {
+      while (this.pos[this.station] === this.lastIdx) this.pos[this.station] = (this.pos[this.station] + 1) % this.tracks.length;
+      if (this.inCar) this.playCurrent();
+    }
+    if (this.station >= this.tracks.length || prev >= this.tracks.length) this.lastIdx = -1;
   }
 
   frame(car: CarAudio | null, slip: number, siren: number, sea: number) {
@@ -126,10 +130,11 @@ export class Sound {
     set(this.skid!.gain, Math.min(0.2, slip * 0.025)); set(this.sea!.gain, sea * 0.09 * (0.7 + Math.sin(t * 0.7) * 0.3));
     set(this.sir!.g.gain, siren * 0.07); set(this.sir!.o.frequency, 720 + Math.sin(t * 5.2) * 260, 0.02);
     this.inCar = !!car;
-    // radio: only inside a car; the tuned network plays its current track from the top
-    const el = this.tracks[this.pos[this.station]]?.el;
+    // radio: only inside a car; the tuned network plays its current track where it left off; OFF pauses everything
+    const off = this.station >= this.tracks.length;
+    const el = off ? null : this.tracks[this.pos[this.station]]?.el;
     if (car && el && el.paused) this.playCurrent();
-    else if (!car) for (const tr of this.tracks) if (!tr.el.paused) tr.el.pause();
+    else if ((!car || off)) for (const tr of this.tracks) if (!tr.el.paused) tr.el.pause();
   }
   private burst(dur: number, freq: number, vol: number, type: BiquadFilterType = 'lowpass', at = 0, dest: AudioNode = this.out) {
     if (!this.ctx) return;

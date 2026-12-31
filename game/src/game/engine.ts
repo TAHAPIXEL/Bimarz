@@ -141,7 +141,7 @@ export class Game {
     this.sky.setFar(this.far);
     this.fleet.mobile = this.touch; this.fleet.setQuality(q); this.fleet.setShadows(sh); this.fleet.setReflections(g.bloom && q >= 2);
     this.crowd.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = sh; });
-    this.scene.environmentIntensity = 0.55 + this.sky.night * 0.35;
+    this.scene.environmentIntensity = 0.8 + this.sky.night * 0.4;
     this.world.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = sh; });
     this.boxes.castShadow = false; this.fx.points.visible = q >= 1;
     this.post.configure(g, this.sky.night); this.resize();
@@ -715,7 +715,6 @@ export class Game {
   private loop = (now: number) => {
     if (this.disposed) return; this.raf = requestAnimationFrame(this.loop); const raw = (now - this.last) / 1000; this.last = now; const dt = Math.min(0.05, Math.max(0.001, raw));
     this.fps = damp(this.fps, 1 / Math.max(raw, 0.004), 1.5, dt); this.fpsT += dt;
-    if (this.fpsT > 3 && !document.hidden) { this.fpsT = 0; const q = this.fps < 30 ? Math.max(0.55, this.autoScale - 0.1) : this.fps > 55 ? Math.min(1, this.autoScale + 0.05) : this.autoScale; if (Math.abs(q - this.autoScale) > 0.01) { this.autoScale = q; this.resize(); } }
     const live = this.mode === 'play' || this.mode === 'menu' || this.mode === 'down' || this.mode === 'cutscene'; if (live) this.tick(dt);
     if (this.mode === 'garage' && this.room) {
       this.t += dt; this.room.update(dt, this.w / Math.max(1, this.h), this.t); this.r.toneMappingExposure = 0.82;

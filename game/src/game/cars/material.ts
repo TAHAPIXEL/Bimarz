@@ -181,11 +181,13 @@ const FRAG_TINT = /* glsl */`
 #endif
 `;
 
-/** Material for a real car mesh: baked base/normal/metal-rough textures + the shared crumple & weather shaders. */
-export function carTexMaterial(t: TexCar, halfL: number, halfW: number): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({
+/** Material for a real car mesh: baked base/normal/metal-rough textures + the shared crumple & weather shaders.
+ *  Physical clearcoat + strong env for sharp, glossy body reflections. */
+export function carTexMaterial(t: TexCar, halfL: number, halfW: number): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({
     map: t.map, normalMap: t.normalMap ?? undefined, roughnessMap: t.mrMap ?? undefined, metalnessMap: t.mrMap ?? undefined,
-    metalness: 1, roughness: 1, envMapIntensity: 1.15, side: THREE.DoubleSide,
+    metalness: 1, roughness: 1, envMapIntensity: 1.7, side: THREE.DoubleSide,
+    clearcoat: 1, clearcoatRoughness: 0.08,
   });
   m.customProgramCacheKey = () => 'cartex-' + t.tint;
   m.onBeforeCompile = (sh) => {

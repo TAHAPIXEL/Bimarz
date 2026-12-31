@@ -5,7 +5,7 @@ import { clamp, dist2, rng, smooth, type P2 } from './util';
 import { groundMat, snowLambert } from './materials';
 
 export const PITCH = 64, HALF = 256, RW = 7, SEA = -0.8;
-const X0 = -480, Z0 = -520, STEP = 10, NX = 97, NZ = 113;
+const X0 = -1000, Z0 = -1000, STEP = 10, NX = 201, NZ = 201;
 
 export interface AABB { x0: number; z0: number; x1: number; z1: number; h: number; y0?: number }
 export interface Node { id: number; x: number; z: number; nb: number[]; res: number; until: number }
@@ -51,29 +51,57 @@ const DESERT_NODES: P2[] = [{ x: -256, z: -400 }, { x: 0, z: -400 }, { x: 256, z
 export const RING = 300, LINK_ROWS = [-256, -64, 128, 256];
 export const BRIDGE = { x: -128, z0: 263, z1: 425 };
 export const STADIUM = { x: 400, z: -140 }, REFINERY = { x: -395, z: -64 }, WHEEL = { x: -205, z: 276 };
+/** San Andreas geography: three cities, countryside and desert on one island (north = −z). */
+export const SF = { x: -492, z: 224 }, LV = { x: 576, z: -456 }, CHILIAD = { x: -620, z: 560 };
+const sfXb = [-652, -588, -524, -460, -396, -332], sfZb = [96, 160, 224, 288, 352];
+const lvXb = [416, 480, 544, 608, 672, 736], lvZb = [-552, -488, -424, -360];
+const CITY_RECTS: [number, number, number, number][] = [
+  [-263, -263, 263, 263],       // Los Santos core
+  [-668, 88, -316, 360],        // San Fierro
+  [400, -568, 752, -344],       // Las Venturas
+];
+export function flatCity(x: number, z: number) { return CITY_RECTS.some(([a, b, c2, d]) => x > a && x < c2 && z > b && z < d); }
 export function deckH(z: number) { const t = (z - BRIDGE.z0) / (BRIDGE.z1 - BRIDGE.z0); return t <= 0 || t >= 1 ? 0 : 9.5 * Math.sin(Math.PI * t) + 0.8 * t; }
 
+/** Signed distance inside the San Andreas coastline (positive = land). */
+function coast(x: number, z: number) {
+  let d = Math.min((x + 900) * 0.9, (900 - x) * 0.9, (z + 880) * 0.9, (620 - z) * 1.05); // island body
+  d = Math.min(d, Math.hypot(x + 820 - Math.max(0, z - 60), z - 170) - 96);            // Easter Basin bay
+  d = Math.min(d, Math.hypot(x - 820, z + 620) - 120);                                 // north-east cove
+  d = Math.min(d, Math.hypot(x + 700, z + 640) - 130);                                 // Tierra Robada cove
+  if (Math.abs(x + 128) < 60 && z > 264 && z < 640) d = Math.min(d, Math.abs(x + 128) - 52); // lagoon channel under the pearl bridge
+  d += (noise2(x / 90 + 3, z / 90 + 7) - 0.5) * 90;                                    // winding coast
+  return d;
+}
 function rawHeight(x: number, z: number) {
-  const out = Math.max(Math.abs(x) - 270, -z - 270, 0);
+  if (flatCity(x, z)) return 0.15;
+  const land = coast(x, z);
   let h = 0;
-  if (out > 0) {
+  if (land > 0) {
     const n = noise2(x / 55 + 9, z / 55 + 4) * 0.7 + noise2(x / 22, z / 22) * 0.3;
-    h = smooth(0, 60, out) * n * 26 * (1 - smooth(220, 285, z));
+    const desert = smooth(-160, -320, z) * smooth(180, 340, x);                       // Bone County plateau
+    h = 1.6 + n * 7 + desert * (7 + noise2(x / 31, z / 41) * 6);
+    h += smooth(150, 60, Math.hypot(x - CHILIAD.x + 40, z - CHILIAD.z) * 0.8) * (170 + noise2(x / 40, z / 40) * 26); // Mount Chiliad
+    h += smooth(110, 30, Math.hypot(x + 520, z - 400)) * 42;                          // Whetstone hills
+    h += smooth(120, 40, Math.hypot(x + 830, z + 210)) * 30;                          // Tierra Robada ridge
+    h += smooth(130, 50, Math.hypot(x - 820, z + 130)) * 24;                          // El Castillo del Diablo hills
     let rd = 999;
-    if (z < -250) for (const lx of [-256, 0, 256]) if (z > -410) rd = Math.min(rd, Math.abs(x - lx));
+    if (z < -250) for (const lx of [-256, 0, 256, -588, 416, 736]) if (z > -410) rd = Math.min(rd, Math.abs(x - lx));
     if (Math.abs(x) < 266) rd = Math.min(rd, Math.abs(z + 400));
+    rd = Math.min(rd, Math.abs(x + 588) < 700 && z > -410 ? Math.abs(x + 588) : 999, Math.abs(z + 400) < 999 && x < -253 && x > -660 ? Math.abs(z + 400) : 999);
+    rd = Math.min(rd, Math.abs(z + 256) < 999 && x > 253 && x < 744 ? Math.abs(z + 256) : 999);
+    rd = Math.min(rd, (x > 250 && (Math.abs(x - 416) < 700 || Math.abs(x - 736) < 700)) ? Math.min(Math.abs(x - 416), Math.abs(x - 736)) : 999);
     for (const p of [pois.caravan, pois.villa]) rd = Math.min(rd, Math.max(0, Math.max(Math.abs(x - p.x) - 28, Math.abs(z - p.z + 30) - 28)));
     if (z > -310 && z < 266) rd = Math.min(rd, Math.abs(Math.abs(x) - RING));
     if (Math.abs(x) < 310) rd = Math.min(rd, Math.abs(z + RING));
+    for (const [a, b, c2, d] of CITY_RECTS.slice(1)) rd = Math.min(rd, Math.max(0, Math.max(a - x, x - c2, b - z, z - d)) - 6);
     rd = Math.min(rd, Math.max(0, Math.hypot((x - STADIUM.x) / 1.15, z - STADIUM.z) - 58), Math.max(0, Math.max(Math.abs(x - REFINERY.x) - 52, Math.abs(z - REFINERY.z) - 46)));
     if (Math.abs(z - STADIUM.z) < 10 && x > RING && x < STADIUM.x) rd = Math.min(rd, Math.abs(z - STADIUM.z));
-    h *= smooth(20, 55, rd);
-    if (z < 250) h += smooth(425, 475, Math.max(Math.abs(x), -z - 45)) * 26;
-  }
-  if (z > 270) h -= (z - 270) * 0.07;
-  h = Math.max(h, -7);
+    h *= smooth(12, 46, rd);
+  } else h = -1.5 - smooth(0, 60, -land) * 7;                                        // seabed slopes below sea level
+  h = Math.max(h, -9);
   const isl = Math.hypot(x + 150, z - 440);
-  return Math.max(h, 5 - isl * 0.16);
+  return Math.max(h, 6 - isl * 0.16);
 }
 
 export class World {
@@ -83,7 +111,7 @@ export class World {
   parking: { x: number; z: number; h: number }[] = [];
   pearls: P2[] = [];
   map!: HTMLCanvasElement;
-  mapX0 = X0; mapZ0 = Z0; mapW = 960; mapH = 1120;
+  mapX0 = X0; mapZ0 = Z0; mapW = 2000; mapH = 2000;
   private hash = new Map<number, AABB[]>();
   all: AABB[] = [];
   private grid = new Float32Array(NX * NZ);
@@ -103,6 +131,8 @@ export class World {
     this.buildTerrain();
     this.buildRoads();
     for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) this.block(i, j);
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) this.sfBlock(i, j);
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) this.lvBlock(i, j);
     this.outskirts();
     this.finish();
     this.drawMap();
@@ -127,11 +157,24 @@ export class World {
     if (Math.abs(x - BRIDGE.x) < RW && z > 255 && z < BRIDGE.z1 + 4) return true;
     if (Math.abs(z - STADIUM.z) < RW && x > RING && x < STADIUM.x - 50) return true;
     if (Math.abs(z - REFINERY.z) < RW && x < -RING && x > REFINERY.x + 40) return true;
+    // San Fierro grid + Tierra Robada highway
+    if (Math.abs(x + 492) < 184 && Math.abs(z - 224) < 144) {
+      if (Math.abs(z - Math.round(z / 64) * 64) < RW || Math.abs(x - Math.round(x / 64) * 64) < RW) return true;
+    }
+    if (Math.abs(x + 588) < RW && z > -407 && z < 100) return true;
+    if (Math.abs(z + 400) < RW && x > -660 && x < -253) return true;
+    if (Math.abs(z - 128) < RW && x > -660 && x < -290) return true;
+    // Las Venturas grid + desert connectors
+    if (x > 392 && x < 760 && Math.abs(z + 456) < 120) {
+      if (Math.abs(z - Math.round(z / 64) * 64) < RW || Math.abs(x - Math.round(x / 64) * 64) < RW) return true;
+    }
+    if (Math.abs(z + 256) < RW && x > 253 && x < 744) return true;
+    if ((Math.abs(x - 416) < RW || Math.abs(x - 736) < RW) && z > -568 && z < -249) return true;
     return false;
   }
   groundH(x: number, z: number, deck = true) {
     let h: number;
-    if (Math.abs(x) <= 263 && Math.abs(z) <= 263) h = this.onRoad(x, z) ? 0 : 0.15;
+    if (flatCity(x, z)) h = this.onRoad(x, z) ? 0 : 0.15;
     else {
       h = this.terrainH(x, z);
       if (z > 258) for (const p of PIERS) if (x > p.x0 && x < p.x1 && z < p.z1) h = Math.max(h, 0.1);
@@ -183,7 +226,7 @@ export class World {
       const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
       const l = this.hash.get(Math.floor(x / 16) * 1000 + Math.floor(z / 16));
       if (l) for (const b of l) if (y < b.h && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return (k - 1) / n;
-      if (Math.abs(x) > 263 || Math.abs(z) > 263) if (y < this.terrainH(x, z)) return (k - 1) / n;
+      if (!flatCity(x, z)) if (y < this.terrainH(x, z)) return (k - 1) / n;
     }
     return 1;
   }
@@ -210,17 +253,36 @@ export class World {
     return out;
   }
   district(p: P2) {
-    if (Math.abs(p.x - BRIDGE.x) < 10 && p.z > 263 && p.z < BRIDGE.z1) return 'پل مروارید';
-    if (Math.hypot(p.x - WHEEL.x, p.z - WHEEL.z) < 40) return 'شهربازی ساحلی';
-    if (Math.hypot(p.x - STADIUM.x, p.z - STADIUM.z) < 80) return 'ورزشگاه خلیج';
-    if (Math.abs(p.x - REFINERY.x) < 70 && Math.abs(p.z - REFINERY.z) < 60) return 'پالایشگاه کویر';
+    // San Andreas region names (north = −z)
+    if (Math.hypot(p.x - WHEEL.x, p.z - WHEEL.z) < 40) return 'سنتا ماریا بیچ';
     if (Math.abs(p.z - 440) < 40 && Math.abs(p.x + 150) < 40) return 'جزیرهٔ فانوس';
-    if (p.z > 300) return 'خلیج نیمروز';
+    if (Math.abs(p.x - BRIDGE.x) < 10 && p.z > 263 && p.z < BRIDGE.z1) return 'پل مروارید';
+    if (Math.hypot(p.x - STADIUM.x, p.z - STADIUM.z) < 80) return 'لس سانتوس فوروم';
+    if (Math.abs(p.x - REFINERY.x) < 70 && Math.abs(p.z - REFINERY.z) < 60) return 'ایستر بیسین';
+    if (Math.hypot(p.x - CHILIAD.x, p.z - CHILIAD.z) < 230) return p.z > 640 && p.x < -760 ? 'انجل پاین' : 'ماونت چیلیاد';
+    // San Fierro
+    if (p.x > -668 && p.x < -316 && p.z > 88 && p.z < 360) {
+      if (p.z < 160) return p.x > -492 ? 'گارسیا' : 'کوئینز';
+      if (p.z > 288) return 'کالتن هایتس';
+      return p.x > -492 ? 'دوهرتی' : 'فایننشال';
+    }
+    // Las Venturas
+    if (p.x > 400 && p.x < 752 && p.z > -568 && p.z < -344) {
+      if (Math.abs(p.x - 576) < 64) return 'استریپ لاس بنتوراس';
+      return p.x < 576 ? 'اولد ونچراس' : 'ردسندز';
+    }
     if ((Math.abs(Math.abs(p.x) - RING) < 14 && p.z < 266) || (Math.abs(p.z + RING) < 14 && Math.abs(p.x) < 314)) return 'بزرگراه کمربندی';
-    if (p.z > 263) return 'ساحل مرجان';
-    if (Math.abs(p.x) > 275 || p.z < -275) return 'کویر سرخ';
+    if (Math.abs(p.x + 588) < 14 && p.z < 100) return 'تیرا روبادا';
+    if (Math.abs(p.z + 400) < 14 && p.x < -253) return 'تیرا روبادا';
+    if (Math.abs(p.z + 256) < 14 && p.x > 253) return 'بزرگراه کمربندی';
+    if ((Math.abs(p.x - 416) < 14 || Math.abs(p.x - 736) < 14) && p.z < -249) return 'بزرگراه کمربندی';
+    if (p.x > -668 && p.x < -316 && p.z > -420 && p.z <= 88) return 'تیرا روبادا';
+    if (p.x < -316 && !flatCity(p.x, p.z)) return p.z > 88 ? (p.z > 380 ? 'فلینت کانتی' : 'انجل پاین') : 'تیرا روبادا';
+    if (p.z < -344 && p.x > 253) return 'بون کانتی';
+    if (p.z > 263) return p.x > 320 ? 'پالومینو کریک' : 'سنتا ماریا بیچ';
+    if (Math.abs(p.x) > 275 || p.z < -275) return 'رد کانتی';
     const i = clamp(Math.floor((p.x + 256) / 64), 0, 7), j = clamp(Math.floor((p.z + 256) / 64), 0, 7);
-    return { old: 'بافت قدیم', mid: 'مرکز شهر', sea: 'خیابان ساحلی', port: 'بندرگاه', home: 'شهرک نخلستان' }[this.zone(i, j)];
+    return { old: 'گنتون', mid: 'داون‌تاون لوس سانتوس', sea: 'ورونا بیچ', port: 'اوکین داکس', home: 'ایدلوود' }[this.zone(i, j)];
   }
   private zone(i: number, j: number): 'old' | 'mid' | 'sea' | 'port' | 'home' {
     if (j <= 1) return 'home';
@@ -268,6 +330,25 @@ export class World {
       for (const z of LINK_ROWS) { const n = find(s * RING, z), j = (z + 256) / 64; link(prev, n); link(n, j * 9 + (s < 0 ? 0 : 8)); prev = n; }
     }
     link(find(BRIDGE.x, BRIDGE.z1), 8 * 9 + 2);
+    // San Fierro grid (5×4 blocks) + Tierra Robada highway
+    const sfX = sfXb, sfZ = sfZb;
+    const sfIds = sfZ.map((z) => sfX.map((x) => find(x, z)));
+    for (let jz = 0; jz < sfIds.length; jz++) for (let ix = 0; ix < sfIds[jz].length; ix++) {
+      if (ix > 0) link(sfIds[jz][ix], sfIds[jz][ix - 1]);
+      if (jz > 0) link(sfIds[jz][ix], sfIds[jz - 1][ix]);
+    }
+    link(sfIds[1][5], find(-300, 128));                     // east into the ring
+    link(sfIds[0][1], find(-588, -400));                    // north onto the highway
+    link(find(-588, -400), 81);                             // → desert west road (x=-256)
+    // Las Venturas grid (5×3 blocks) + connectors
+    const lvX = lvXb, lvZ = lvZb;
+    const lvIds = lvZ.map((z) => lvX.map((x) => find(x, z)));
+    for (let jz = 0; jz < lvIds.length; jz++) for (let ix = 0; ix < lvIds[jz].length; ix++) {
+      if (ix > 0) link(lvIds[jz][ix], lvIds[jz][ix - 1]);
+      if (jz > 0) link(lvIds[jz][ix], lvIds[jz - 1][ix]);
+    }
+    const e256 = find(744, -256);
+    link(e256, find(300, -256)); link(e256, lvIds[3][5]); link(lvIds[3][0], find(416, -256)); link(find(416, -256), find(300, -256));
     const r = rng(5);
     for (let a = 0; a < 81; a++) for (const b of this.nodes[a].nb) {
       if (b > 80 || r() > 0.55) continue;
@@ -280,11 +361,14 @@ export class World {
     const C = new THREE.Color(), D = new THREE.Color();
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
       const k = j * NX + i, x = X0 + i * STEP, z = Z0 + j * STEP, h = this.grid[k];
-      const inside = Math.abs(x) < 255 && Math.abs(z) < 255;
+      const inside = flatCity(x, z);
       pos.set([x, inside ? -0.6 : h - 0.02, z], k * 3);
       uv.set([x / 14, z / 14], k * 2);
       const n = noise2(x / 18, z / 18);
       if (z > 262) C.setHex(h < -1.2 ? 0x8fb79c : 0xecd29c);
+      else if (h > 60) { const rock = noise2(x / 30, z / 30); C.setHex(rock > 0.5 ? 0x6e6157 : 0x8a7a6a); if (h > 120) C.setHex(0xcfd6d8); } // Chiliad rock & snowcap
+      else if (h > 8 && x > 120 && z < -120) { const dune = noise2(x / 26, z / 26); C.setHex(dune > 0.55 ? 0xe3c48f : 0xd9b478); }        // Bone County sand
+      else if (z > 120 || x < -120) { const grass = noise2(x / 24, z / 24); C.setHex(grass > 0.5 ? 0x7e9a52 : 0x93a85c); }                 // Flint / Red County green
       else {
         const band = Math.sin(h * 0.75 + n * 2.2);
         C.setHex(h < 2 ? 0xd3a06a : band > 0.45 ? 0xb14a2f : band > -0.2 ? 0xd98e48 : band > -0.7 ? 0xc7683c : 0xead7b0);
@@ -302,9 +386,9 @@ export class World {
     m.receiveShadow = true; m.layers.set(2);
     this.group.add(m);
 
-    this.seaTex = seaTexture(); this.seaTex.repeat.set(60, 45);
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(1400, 900), new THREE.MeshStandardMaterial({ map: this.seaTex, transparent: true, opacity: 0.88, roughness: 0.07, metalness: 0.08, envMapIntensity: 1.15, color: 0xffffff }));
-    sea.rotation.x = -Math.PI / 2; sea.position.set(0, SEA, 730); sea.layers.set(2);
+    this.seaTex = seaTexture(); this.seaTex.repeat.set(90, 70);
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(3200, 3000), new THREE.MeshStandardMaterial({ map: this.seaTex, transparent: true, opacity: 0.88, roughness: 0.07, metalness: 0.08, envMapIntensity: 1.15, color: 0xffffff }));
+    sea.rotation.x = -Math.PI / 2; sea.position.set(0, SEA, -80); sea.layers.set(2);
     this.group.add(sea);
   }
   private buildRoads() {
@@ -336,6 +420,19 @@ export class World {
     for (const [a, b] of [[-RING, -256], [-256, 0], [0, 256], [256, RING]]) ew(-RING, a + 7, b - 7);
     for (const x of [-256, 0, 256]) pad(x, -RING);
     ew(STADIUM.z, RING + 7, STADIUM.x - 50); ew(REFINERY.z, REFINERY.x + 40, -RING - 7);
+    // San Fierro + Las Venturas street grids
+    const grid = (xs: number[], zs: number[], plainX0: number, plainX1: number, plainZ0: number, plainZ1: number) => {
+      for (const z of zs) { pad(xs[0], z); for (const x of xs.slice(0, -1)) ew(z, x + 7, xs[xs.indexOf(x) + 1] - 7); }
+      for (const x of xs) { for (const z of zs.slice(0, -1)) ns(x, z + 7, zs[zs.indexOf(z) + 1] - 7); pad(x, zs[0]); pad(x, zs[zs.length - 1]); }
+      plain.flat(plainX0, plainZ0, plainX1, plainZ1, 0.03, 0x55575b);
+    };
+    grid(sfXb, sfZb, -668, 88, -316, 360);
+    grid(lvXb, lvZb, 400, -568, 752, -344);
+    // inter-city highways
+    ns(-588, -400, 96); ew(-400, -652, -263);
+    for (const x of [-652, -588]) pad(x, -400); pad(-588, 96);
+    ew(-256, 307, 744); ns(416, -568, -249); ns(736, -568, -249);
+    pad(416, -256); pad(736, -256); pad(416, -568); pad(736, -568);
     add(seg, roadTexture(true)); add(long, roadTexture(false)); add(plain);
     const deck = new Geo(), n = 54;
     for (let i = 0; i < n; i++) {
@@ -514,6 +611,62 @@ export class World {
         }
         this.addBox(x - 3.1, z - 1.25, x + 3.1, z + 1.25, 0.15 + st * 2.6);
       }
+    }
+  }
+  /** San Fierro block: modern glass mid-rise on the west coast hills. */
+  private sfBlock(i: number, j: number) {
+    const cx = sfXb[i] + 32, cz = sfZb[j] + 32, r = rng(700 + i * 31 + j * 7), seed = () => Math.floor(r() * 1e6);
+    const pv = this.pave, u = 50 / 4;
+    pv.flat(cx - 25, cz - 25, cx + 25, cz + 25, 0.15, 0xcfd2cc, [[0, 0], [u, 0], [u, u], [0, u]]);
+    pv.walls(cx - 25, cz - 25, cx + 25, cz + 25, 0, 0.15, 4, 4, 0xf0f0ec);
+    for (const s of [-12, 12]) { this.lamp(cx + s, cz + 24.2, 0, 1); this.lamp(cx + s, cz - 24.2, 0, -1); }
+    const g = this.chunk(cx, cz).props;
+    if (i === 1 && j === 1) { // city park with fountain
+      pv.flat(cx - 20, cz - 20, cx + 20, cz + 20, 0.19, 0x86b465, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      g.cyl(cx, 0.15, cz, 5, 5, 0.5, 14, 0x9aa0a2); g.cyl(cx, 0.62, cz, 4.4, 4.4, 0.02, 14, 0x77d0da);
+      for (let k = 0; k < 10; k++) { const a = (k / 10) * 6.283; this.tree(cx + Math.sin(a) * 14, cz + Math.cos(a) * 14, seed()); }
+      this.pearls.push({ x: cx + 8, z: cz + 3 }); return;
+    }
+    for (const a of [-1, 1]) for (const b of [-1, 1]) {
+      const f: Facade = r() > 0.6 ? 'glass' : r() > 0.45 ? 'lime' : 'brick';
+      const h = 12 + Math.floor(r() * 9) * 3;
+      this.building(cx + a * 11, cz + b * 11, 16.5 + r() * 2, 16.5 + r() * 2, h, f, [0xffffff, 0xdfe8ea, 0xf2e6d2][Math.floor(r() * 3)], r() > 0.55, r);
+    }
+    if (r() > 0.5) for (const s of [-16, 16]) this.palm(cx + s, cz + (r() > 0.5 ? 22 : -22), 6.5, seed());
+    if (r() > 0.7) this.pearls.push({ x: cx + 6, z: cz - 6 });
+  }
+  /** Las Venturas block: neon casino rows on the desert floor. */
+  private lvBlock(i: number, j: number) {
+    const cx = lvXb[i] + 32, cz = lvZb[j] + 32, r = rng(900 + i * 37 + j * 11), seed = () => Math.floor(r() * 1e6);
+    const pv = this.pave, u = 50 / 4;
+    pv.flat(cx - 25, cz - 25, cx + 25, cz + 25, 0.15, 0xd9c9a4, [[0, 0], [u, 0], [u, u], [0, u]]);
+    pv.walls(cx - 25, cz - 25, cx + 25, cz + 25, 0, 0.15, 4, 4, 0xf2e6cc);
+    for (const s of [-12, 12]) { this.lamp(cx + s, cz + 24.2, 0, 1); this.lamp(cx + s, cz - 24.2, 0, -1); }
+    const g = this.chunk(cx, cz).props;
+    if (r() > 0.72) { // parking lot with neon pylons
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 2; b++) {
+        const x = cx - 15 + a * 10, z = cz - 9 + b * 12, st = 1 + Math.floor(r() * 3);
+        if (r() > 0.85) { this.pearls.push({ x, z }); continue; }
+        for (let k = 0; k < st; k++) g.box(x, 0.15 + k * 2.6, z, 6.2, 2.55, 2.5, [0xe2a11f, 0x28416b, 0xd8d2c2][Math.floor(r() * 3)]);
+        this.addBox(x - 3.1, z - 1.25, x + 3.1, z + 1.25, 0.15 + st * 2.6);
+      }
+      for (const s of [-20, 20]) { g.cyl(cx + s, 0.15, cz, 0.16, 0.1, 9, 6, 0x5a6266); this.glowGeo.box(cx + s, 9.3, cz, 1.4, 2.2, 0.35, r() > 0.5 ? 0xff5aa8 : 0x5ad8ff, 0, 1, true); }
+      return;
+    }
+    // casino: wide podium + tower + neon bands
+    const h = 16 + Math.floor(r() * 6) * 3, neon = [0xffd27a, 0xff5aa8, 0x7ad8ff, 0xa9ff7a][Math.floor(r() * 4)];
+    this.building(cx, cz - 8, 40, 22, h, 'glass', 0xffffff, true, r);
+    this.building(cx, cz + 12, 22, 15, h + 10 + Math.floor(r() * 4) * 3, r() > 0.5 ? 'glass' : 'lime', 0xf6efe0, false, r);
+    this.glowGeo.box(cx, 4.2, cz + 3.2, 34, 1.1, 0.3, neon, 0, 1, true);
+    this.glowGeo.box(cx, h + 2.4, cz - 19.2, 30, 0.9, 0.3, neon, 0, 1, true);
+    for (let k = 0; k < 6; k++) this.glowGeo.box(cx - 15 + k * 6, h + 13 + (j % 2) * 2, cz + 12, 3.2, 1.6, 0.3, k % 2 ? neon : 0xffd27a, 0, 1, true);
+    for (const s of [-1, 1]) this.palm(cx + s * 17, cz - 21, 7, seed());
+    if (r() > 0.6) this.pearls.push({ x: cx + 10, z: cz + 8 });
+    if (i === 2 && j === 1) { this.signList.push({ text: 'استریپ لاس بنتوراس', bg: '#c9603a' }); this.sign(cx, 10, cz + 24, 16, this.signList.length - 1); }
+    if (i === 3 && j === 1) { // The High Roller wheel
+      g.cyl(cx, 0.15, cz, 4, 4, 0.6, 12, 0x9aa0a2); g.cyl(cx, 2, cz, 0.3, 0.3, 14, 6, 0xf4f1ea);
+      for (let k = 0; k < 10; k++) this.glowGeo.box(cx + Math.sin((k / 10) * 6.283) * 3, 15.4, cz + Math.cos((k / 10) * 6.283) * 3, 0.5, 0.5, 0.5, k % 2 ? 0xffd27a : 0xff5aa8, 0, 1, true);
+      this.pearls.push({ x: cx + 6, z: cz });
     }
   }
   private lenj(x: number, z: number, rot: number) { // traditional wooden dhow
@@ -733,12 +886,21 @@ export class World {
     const g = cv.getContext('2d')!; g.translate(-X0, -Z0);
     const img = (x: number, z: number) => {
       const h = this.terrainH(x, z);
-      return h < SEA ? '#176f7c' : z > 266 ? '#d9bd86' : h > 14 ? '#8d3f2b' : h > 6 ? '#a9583a' : '#b9764a';
+      if (h < SEA) return '#176f7c';
+      if (h > 60) return h > 120 ? '#c3ccd2' : '#7d6f5f';
+      if (x > 120 && z < -120) return '#d9bc82';
+      if (z > 120 || x < -120) return '#7e9457';
+      return z > 266 ? '#d9bd86' : h > 14 ? '#8d3f2b' : h > 6 ? '#a9583a' : '#b9764a';
     };
-    for (let z = Z0; z < Z0 + 1120; z += 10) for (let x = X0; x < X0 + 960; x += 10) { g.fillStyle = img(x + 5, z + 5); g.fillRect(x, z, 10.5, 10.5); }
+    for (let z = Z0; z < Z0 + this.mapH; z += 10) for (let x = X0; x < X0 + this.mapW; x += 10) { g.fillStyle = img(x + 5, z + 5); g.fillRect(x, z, 10.5, 10.5); }
     for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
       g.fillStyle = { old: '#c09a6c', mid: '#8f9896', sea: '#d8c39a', port: '#77827f', home: '#a89f7c' }[this.zone(i, j)];
       g.fillRect(c(i) - 25, c(j) - 25, 50, 50);
+    }
+    for (const rows of [4, 3] as number[]) {
+      g.fillStyle = rows === 4 ? '#87919c' : '#a2926f';
+      const bx = rows === 4 ? sfXb : lvXb, bz = rows === 4 ? sfZb : lvZb;
+      for (let jj = 0; jj < rows; jj++) for (let ii = 0; ii < 5; ii++) g.fillRect(bx[ii] + 7, bz[jj] + 7, 50, 50);
     }
     g.fillStyle = 'rgba(35,28,30,.38)';
     for (const b of this.all) if (b.x1 - b.x0 > 2) g.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0);

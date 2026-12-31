@@ -25,7 +25,11 @@ vec3 wetField(vec2 p, float wet){
   if (wet < 0.003) return vec3(0.0);
   float n = gFbm(p * 0.085) * 0.62 + gFbm(p * 0.33) * 0.38;
   float low = clamp((n - 0.5) * 2.7 + 0.5, 0.0, 1.0);
-  if (abs(p.x) < 263.0 && abs(p.y) < 263.0) {
+  vec2 rc = abs(vec2(263.0, 263.0)); float nearLS = step(abs(p.x) + 1.0, 263.0) * step(abs(p.y) + 1.0, 263.0);
+  float nearSF = step(abs(p.x + 492.0), 172.0) * step(abs(p.y - 160.0), 136.0);
+  float nearLV = step(abs(p.x - 576.0), 172.0) * step(abs(p.y + 456.0), 104.0);
+  float inCity = max(max(nearLS, nearSF), nearLV);
+  if (inCity > 0.5) {
     float dx = abs(p.x - floor(p.x / 64.0 + 0.5) * 64.0), dz = abs(p.y - floor(p.y / 64.0 + 0.5) * 64.0);
     float d = dx < 7.0 && dz >= 7.0 ? dx : dz < 7.0 && dx >= 7.0 ? dz : 99.0;
     if (d < 7.0) {
@@ -107,7 +111,8 @@ export function groundMat(o: GroundOpts = {}): THREE.MeshStandardMaterial {
       }
     `);
     if (refl && snow) fs = fs.replace('#include <opaque_fragment>', `
-      if (uReflOn > 0.001 && gW.x > 0.01) {
+      float gFlat = smoothstep(4.0, 0.6, vWPos.y);
+      if (uReflOn > 0.001 && gW.x > 0.01 && gFlat > 0.01) {
         vec4 rp = uReflMat * vec4(vWPos.x, 0.06, vWPos.z, 1.0);
         vec2 suv = rp.xy / max(rp.w, 1e-4);
         vec2 jit = (vec2(gNoise(vWPos.xz * 9.0), gNoise(vWPos.zx * 9.0 + 3.0)) - 0.5);
@@ -119,8 +124,8 @@ export function groundMat(o: GroundOpts = {}): THREE.MeshStandardMaterial {
         float ndv = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);
         float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
         float fade = exp(-length(vViewPosition) * 0.004);
-        float aW = gW.y * clamp(0.22 + fres * 1.1, 0.0, 0.95) * uReflOn * fade;
-        float aD = (gW.x - gW.y) * clamp(0.05 + fres * 0.45, 0.0, 0.5) * uReflOn * fade;
+        float aW = gW.y * clamp(0.24 + fres * 1.25, 0.0, 0.96) * uReflOn * fade * gFlat;
+        float aD = (gW.x - gW.y) * clamp(0.06 + fres * 0.5, 0.0, 0.55) * uReflOn * fade * gFlat;
         outgoingLight = outgoingLight * (1.0 - aW * 0.85 - aD * 0.4) + rw * aW + rd * aD * 0.85;
       }
       #include <opaque_fragment>`);

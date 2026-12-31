@@ -15,22 +15,24 @@ export function seasonOfDoy(doy: number): number {
 const RAIN_VERT = /* glsl */`
 attribute vec3 aBase; attribute float aTip; attribute float aSpd;
 uniform vec3 uCam; uniform float uTime; uniform float uInt; uniform vec2 uWind;
-varying float vA;
+varying float vA; varying float vFade;
 void main(){
-  vec3 box = vec3(46.0, 30.0, 46.0);
-  vec3 p = aBase;
-  p.x += uWind.x * uTime * 2.4; p.z += uWind.y * uTime * 2.4; p.y -= uTime * 32.0 * aSpd;
-  vec3 c = uCam + vec3(0.0, 7.0, 0.0);
-  p = mod(p - c + box * 0.5, box) - box * 0.5 + c;
-  vec3 dir = normalize(vec3(uWind.x * 0.3, -1.0, uWind.y * 0.3));
-  p += dir * aTip * (1.2 * aSpd);
-  vA = (1.0 - aTip * 0.8) * step(0.001, uInt);
+  vec3 box = vec3(56.0, 34.0, 56.0);
+  vec3 vel = vec3(uWind.x * 7.5 * aSpd, -34.0 * aSpd, uWind.y * 7.5 * aSpd);   // real fall velocity, wind-tilted
+  vec3 c = uCam + vec3(0.0, 9.0, 0.0);
+  vec3 base = aBase;
+  base.x += uWind.x * uTime * 2.4; base.z += uWind.y * uTime * 2.4; base.y -= uTime * 34.0 * aSpd;
+  vec3 p = mod(base - c + box * 0.5, box) - box * 0.5 + c;
+  vec3 head = p - vel * (0.001 + aTip * 0.016);                                // streak along the true velocity
+  p = mix(head, p, aTip * 0.15 + 0.85);
+  vA = mix(0.85, 0.25, aTip) * step(0.001, uInt);
+  vFade = smoothstep(-14.0, -2.0, p.y - c.y) * smoothstep(30.0, 16.0, p.y - c.y); // fade before ground / top pop
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const RAIN_FRAG = /* glsl */`
-uniform float uInt; varying float vA;
+uniform float uInt; varying float vA; varying float vFade;
 void main(){
-  gl_FragColor = vec4(vec3(0.74, 0.84, 0.98), 0.46 * uInt * vA);
+  gl_FragColor = vec4(vec3(0.72, 0.83, 0.98), 0.5 * uInt * vA * vFade);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;

@@ -188,7 +188,7 @@ export class Fleet {
   constructor(glow: THREE.Texture, q = 2) {
     this.q = q;
     for (const k in CARS) this.sets[k as Road] = this.makeSet(k as Road, buildCar(k as Road, 1), CAP);
-    const rimMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.78, roughness: 0.3, envMapIntensity: 1.2, side: THREE.DoubleSide });
+    const rimMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, metalness: 0.85, roughness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.12, envMapIntensity: 1.8, side: THREE.DoubleSide });
     const tyreMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.88, envMapIntensity: 0.35, side: THREE.DoubleSide });
     for (const style of ['cover', 'steel', 'five', 'multi', 'split', 'sport', 'moto'] as Rim[]) {
       const g = buildWheel(style, 1);
