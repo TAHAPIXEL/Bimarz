@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { buildCar } from './cars/build';
 import { CARS } from './cars/catalog';
 import { Showroom, type GarageState } from './cars/showroom';
-import { Sound, STATIONS } from './audio';
-import { RADIO_TRACKS } from './assets';
+import { Sound } from './audio';
+import { RADIO_STATIONS } from './assets';
 import { buildHeli, Marker, Particles } from './fx';
 import { G } from './materials';
 import { ACTS, STORY, contract, type Line, type Mission, type Step } from './missions';
@@ -82,7 +82,7 @@ export class Game {
     this.weather = new Weather(this.scene, Math.max(1, this.gfx.q));
     this.weather.thunder = () => { this.sound.thunder(); this.shake = Math.max(this.shake, 0.22); };
     this.crowd = new Crowd(); this.fleet = new Fleet(glowTexture(), this.gfx.q); this.post = new Post(this.r, this.scene, this.cam);
-    this.sound.setTracks(RADIO_TRACKS);
+    this.sound.setTracks(RADIO_STATIONS.map((x) => x.url), RADIO_STATIONS.map((x) => x.name));
     this.mk = new Marker(0xffc93c); this.storyMk = new Marker(0xffc93c);
     this.scene.add(this.world.group, this.sky.group, this.crowd.group, this.fleet.group, this.fx.points, this.fx.lines, this.fx.skids, this.heli, this.mk.group, this.storyMk.group);
     for (const [key, hex] of [['guns', 0xe2552e], ['hospital', 0x37d0c0], ['snack', 0x7bd05a], ['tailor', 0xe85aa0], ['spray1', 0x4aa8ff], ['spray2', 0x4aa8ff], ['home', 0xf3e9d6]] as [string, number][]) { const m = new Marker(hex); this.scene.add(m.group); this.shopMks.push({ m, key, hex }); }
@@ -319,7 +319,7 @@ export class Game {
     else if (e.code === 'KeyV') this.toggleCockpit();
   }
   cycleWeapon() { let i = ORDER.indexOf(this.weapon); do i = (i + 1) % 4; while (this.save.ammo[ORDER[i]] <= 0); this.weapon = ORDER[i]; this.sound.click(); this.emit(); }
-  radio() { if (!this.me.car) return; this.sound.station = (this.sound.station + 1) % STATIONS.length; this.stationT = 2.5; this.sound.click(); }
+  radio() { if (!this.me.car) return; this.sound.nextStation(); this.stationT = 2.5; this.sound.click(); }
   horn() { if (!this.me.car) return; this.sound.horn(); for (const p of this.peds) if (p.role === 'civ' && dist2(p, this.me) < 14) this.scare(p, 2); }
   action() {
     if (this.mode !== 'play' || this.me.dead) return;
@@ -842,7 +842,7 @@ export class Game {
   private snap(): Hud {
     const v = this.me.car, s = this.save, o = this.objective(), st = this.mission?.steps[this.si], h = Math.floor(this.hour), mi = Math.floor((this.hour % 1) * 60), wd = this.weather, b = this.brief, idx = b ? STORY.indexOf(b.m) : -1;
     return {
-      mode: this.mode, hp: Math.max(0, this.me.hp), armor: this.armor, money: s.money, score: s.score, high: s.high, combo: this.combo, comboT: Math.max(0, this.comboT / 6), stars: this.stars, hidden: this.stars > 0 && !this.seen, clock: fa(`${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`), weapon: this.weapon, ammo: s.ammo[this.weapon], inCar: !!v, boat: !!v?.spec.boat, speed: v ? Math.round(v.speed * 3.6) : 0, carName: v?.spec.name ?? '', carHp: v ? v.hp / v.spec.hp : 1, district: this.distT > 0 ? this.lastDistrict : '', objective: o.text, timer: st?.t === 'survive' ? this.surv : this.timer, line: this.lines[0] ?? null, pops: [...this.pops], prompt: this.prompt, canEnter: !v && !!this.nearCar(), level: s.level, missionTitle: this.mission?.title ?? this.nextMission().title, inMission: !!this.mission, down: this.down, result: this.result, shop: this.shop, station: STATIONS[this.sound.station], stationT: v ? this.stationT : 0, pearls: s.pearls.length, pearlMax: this.world.pearls.length, hurt: this.hurt, toast: this.toastT > 0 ? this.toast : '', taxi: v?.kind === 'taxi' && (!this.mission || this.side), progress: this.bust, swimming: this.me.swim, muted: this.sound.muted, outfit: s.outfit, armed: { ...s.ammo },
+      mode: this.mode, hp: Math.max(0, this.me.hp), armor: this.armor, money: s.money, score: s.score, high: s.high, combo: this.combo, comboT: Math.max(0, this.comboT / 6), stars: this.stars, hidden: this.stars > 0 && !this.seen, clock: fa(`${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`), weapon: this.weapon, ammo: s.ammo[this.weapon], inCar: !!v, boat: !!v?.spec.boat, speed: v ? Math.round(v.speed * 3.6) : 0, carName: v?.spec.name ?? '', carHp: v ? v.hp / v.spec.hp : 1, district: this.distT > 0 ? this.lastDistrict : '', objective: o.text, timer: st?.t === 'survive' ? this.surv : this.timer, line: this.lines[0] ?? null, pops: [...this.pops], prompt: this.prompt, canEnter: !v && !!this.nearCar(), level: s.level, missionTitle: this.mission?.title ?? this.nextMission().title, inMission: !!this.mission, down: this.down, result: this.result, shop: this.shop, station: this.sound.stationName(), stationT: v ? this.stationT : 0, pearls: s.pearls.length, pearlMax: this.world.pearls.length, hurt: this.hurt, toast: this.toastT > 0 ? this.toast : '', taxi: v?.kind === 'taxi' && (!this.mission || this.side), progress: this.bust, swimming: this.me.swim, muted: this.sound.muted, outfit: s.outfit, armed: { ...s.ammo },
       night: this.sky.night, cut: this.cut ? (() => { const c = this.cut!, i = Math.min(c.i, c.lines.length - 1), l = c.lines[i], ci = this.chapterInfo(c.m); return { who: l[0], text: l[1], i, n: c.lines.length, t: c.t, dur: this.lineDur(l), title: c.m.title, giver: c.m.giver, chapter: ci.act ? `${ci.chapter} · ${ci.act}` : 'سفارش آزاد', fade: Math.max(c.fade, c.out ? Math.min(1, c.out / 0.5) : 0), total: c.total }; })() : null,
       guide: this.mode === 'guide' ? this.guide : null, ctl: { ...this.ctl }, objBanner: this.objBannerT > 0 ? o.text : '', mobile: this.touch,
       garage: this.mode === 'garage' && this.room ? { ...this.room.state } : null, cockpit: this.cockpit && this.canCockpit(), canCockpit: this.canCockpit(),

@@ -1,21 +1,18 @@
-import { rng } from './util';
-
-export const STATIONS = ['خاموش', 'رادیو نیمروز', 'موج شب', 'کویر آرام'];
-
 export interface CarAudio { v: number; max: number; thr: number; boat: boolean; ev?: boolean; bike?: boolean; truck?: boolean }
 
-/** All sounds are synthesised live; radio stations 1–3 are generative. File tracks registered via setTracks()
- *  (the music dropped into src/assets/radio) appear as an extra station at the end. */
+/** All SFX are synthesised live. The radio has exactly the player's uploaded tracks:
+ *  one network (station) per track, each network advancing to the next track when one ends. */
 export class Sound {
   private ctx: AudioContext | null = null;
-  private out!: GainNode; private music!: GainNode; private noiseBuf!: AudioBuffer;
+  private out!: GainNode; private noiseBuf!: AudioBuffer;
   private eng?: { o: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode };
   private whine?: { o: OscillatorNode; g: GainNode };
   private sir?: { o: OscillatorNode; g: GainNode }; private skid?: GainNode; private sea?: GainNode; private rainG?: GainNode; private windG?: GainNode;
-  station = 1; muted = false; private next = 0; private step = 0; private bar = 0; private timer = 0; private inCar = false;
-  private phrase: number[] = []; private rand = rng(Date.now() & 0xffff);
-  // file-based radio: music uploaded by the player
-  private pending: string[] = []; private tracks: { el: HTMLAudioElement; g: GainNode }[] = []; private trackIdx = 0; private fileStation = -1;
+  station = 0; muted = false; private timer = 0; private inCar = false;
+  // uploaded music: every track is one network; pos[s] is the track network s plays next
+  private pending: string[] = []; private pendingNames: string[] = [];
+  private tracks: { el: HTMLAudioElement; g: GainNode }[] = []; private pos: number[] = [];
+  private names: string[] = []; private lastIdx = -1;
 
   start() {
     if (this.ctx) { void this.ctx.resume(); return; }
@@ -24,7 +21,6 @@ export class Sound {
     const c = (this.ctx = new AC());
     const comp = c.createDynamicsCompressor(); comp.connect(c.destination);
     this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 0.7; this.out.connect(comp);
-    this.music = c.createGain(); this.music.gain.value = 0; this.music.connect(this.out);
     this.noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate);
     const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const o = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
@@ -38,7 +34,6 @@ export class Sound {
     const w = c.createOscillator(), wg = c.createGain(); w.type = 'sine'; wg.gain.value = 0; w.connect(wg); wg.connect(this.out); w.start(); this.whine = { o: w, g: wg };
     const s = c.createOscillator(), sg = c.createGain(); s.type = 'triangle'; sg.gain.value = 0; s.connect(sg); sg.connect(this.out); s.start(); this.sir = { o: s, g: sg };
     this.skid = this.loop(1900, 6); this.sea = this.loop(420, 0.5); this.rainG = this.loop(2600, 0.7); this.windG = this.loop(240, 0.9);
-    this.timer = window.setInterval(() => this.schedule(), 90);
     if (this.pending.length) this.buildTracks();
   }
   private loop(freq: number, q: number) {
@@ -51,7 +46,7 @@ export class Sound {
   shutdown() {
     clearInterval(this.timer); this.timer = 0;
     for (const tr of this.tracks) { try { tr.el.pause(); tr.el.src = ''; } catch { /* already gone */ } }
-    this.tracks = []; this.fileStation = -1;
+    this.tracks = []; this.pos = [];
     if (this.ctx) {
       try { this.ctx.currentTime; } catch { /* closed */ }
       void this.ctx.close().catch(() => {});
@@ -62,29 +57,44 @@ export class Sound {
   pause(p: boolean) { if (p) for (const t of this.tracks) t.el.pause(); if (this.ctx) void (p ? this.ctx.suspend() : this.ctx.resume()); }
   mute(m: boolean) { this.muted = m; if (this.ctx) this.out.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.05); }
 
-  /** Register uploaded music files (urls) as the trailing station. Call any time; applied on start(). */
-  setTracks(urls: string[]) {
-    this.pending = urls;
-    if (this.ctx && this.pending.length && this.fileStation < 0) this.buildTracks();
+  /** Register the uploaded tracks: one network per track, in upload order. Call any time; applied on start(). */
+  setTracks(urls: string[], names: string[]) {
+    this.pending = urls; this.pendingNames = names;
+    if (this.ctx && this.pending.length && !this.tracks.length) this.buildTracks();
   }
   private buildTracks() {
     const c = this.ctx;
-    if (!c || !this.pending.length || this.fileStation >= 0) return;
-    this.pending.forEach((url, i) => {
+    if (!c || !this.pending.length || this.tracks.length) return;
+    this.names = this.pendingNames.slice();
+    this.pos = this.pending.map((_, i) => i); // network i starts with track i — four distinct networks
+    this.pending.forEach((url) => {
       const el = new Audio(); el.src = url; el.preload = 'auto'; el.loop = false;
       const g = c.createGain(); g.gain.value = 0.55;
       try { c.createMediaElementSource(el).connect(g); g.connect(this.out); } catch { /* element already bound */ }
       el.addEventListener('ended', () => {
-        if (this.tracks.length < 2) return;
-        this.trackIdx = (this.trackIdx + 1 + Math.floor(this.rand() * 2)) % this.tracks.length;
-        const nx = this.tracks[this.trackIdx].el;
-        nx.currentTime = 0; if (this.inCar && this.station === this.fileStation) void nx.play().catch(() => {});
+        // the same network keeps playing: when a track ends, the next one starts, in order
+        const s = this.station, cur = this.tracks[this.pos[s]];
+        if (cur && cur.el === el) { this.lastIdx = this.pos[s]; this.pos[s] = (this.pos[s] + 1) % this.tracks.length; if (this.inCar) this.playCurrent(); }
       });
       this.tracks.push({ el, g });
-      if (i === 0) el.load();
     });
-    this.fileStation = STATIONS.length;
-    STATIONS.push('رادیو کاست');
+  }
+  /** Name of the network the radio is tuned to (for the HUD). */
+  stationName() { return this.names[this.station] ?? ''; }
+  /** Track count == network count (0 until the uploads are registered). */
+  get stationCount() { return this.tracks.length; }
+  private playCurrent() {
+    const el = this.tracks[this.pos[this.station]]?.el;
+    if (!el) return;
+    el.currentTime = 0; void el.play().catch(() => {}); this.lastIdx = this.pos[this.station];
+  }
+  /** Tune to the next network; never the track the player just heard. */
+  nextStation() {
+    if (this.tracks.length < 2) return;
+    for (const tr of this.tracks) tr.el.pause();
+    this.station = (this.station + 1) % this.tracks.length;
+    while (this.pos[this.station] === this.lastIdx) this.pos[this.station] = (this.pos[this.station] + 1) % this.tracks.length;
+    if (this.inCar) this.playCurrent(); else this.lastIdx = -1;
   }
 
   frame(car: CarAudio | null, slip: number, siren: number, sea: number) {
@@ -106,10 +116,10 @@ export class Sound {
     set(this.skid!.gain, Math.min(0.2, slip * 0.025)); set(this.sea!.gain, sea * 0.09 * (0.7 + Math.sin(t * 0.7) * 0.3));
     set(this.sir!.g.gain, siren * 0.07); set(this.sir!.o.frequency, 720 + Math.sin(t * 5.2) * 260, 0.02);
     this.inCar = !!car;
-    const file = this.station === this.fileStation;
-    if (file && car) { const el = this.tracks[this.trackIdx]?.el; if (el && el.paused) void el.play().catch(() => {}); }
-    else for (const tr of this.tracks) if (!tr.el.paused) tr.el.pause();
-    set(this.music.gain, car && this.station && !file ? 0.3 : 0, 0.2);
+    // radio: only inside a car; the tuned network plays its current track from the top
+    const el = this.tracks[this.pos[this.station]]?.el;
+    if (car && el && el.paused) this.playCurrent();
+    else if (!car) for (const tr of this.tracks) if (!tr.el.paused) tr.el.pause();
   }
   private burst(dur: number, freq: number, vol: number, type: BiquadFilterType = 'lowpass', at = 0, dest: AudioNode = this.out) {
     if (!this.ctx) return;
@@ -133,37 +143,4 @@ export class Sound {
   tick() { this.tone(1100, 0.05, 0.08, 'square'); }
   win() { const t = this.ctx?.currentTime ?? 0; [0, 3, 7, 10, 12, 15].forEach((n, i) => this.tone(293.7 * 2 ** (n / 12), 0.5, 0.16, 'triangle', t + 0.01 + i * 0.11)); }
   fail() { const t = this.ctx?.currentTime ?? 0; [7, 5, 1, 0].forEach((n, i) => this.tone(220 * 2 ** (n / 12), 0.6, 0.16, 'triangle', t + 0.01 + i * 0.2)); }
-
-  // Three generated stations. Melodies are random walks over a scale, so every phrase is new.
-  private schedule() {
-    const c = this.ctx; if (!c || c.state !== 'running') return;
-    if (!this.inCar || !this.station || this.station === this.fileStation) { this.next = c.currentTime + 0.1; return; }
-    const st = this.station, bpm = st === 1 ? 126 : st === 2 ? 98 : 70, len = st === 1 ? 12 : 16, dt = st === 1 ? 60 / bpm / 3 : 60 / bpm / 4;
-    if (this.next < c.currentTime) this.next = c.currentTime + 0.05;
-    while (this.next < c.currentTime + 0.3) {
-      const s = this.step % len, t = this.next, M = this.music, r = this.rand;
-      const scale = st === 1 ? [0, 1.5, 3, 5, 7, 8, 10, 12] : st === 2 ? [0, 2, 3, 7, 9, 12, 14, 15] : [0, 1, 4, 5, 7, 8, 11, 12];
-      const root = st === 1 ? 293.7 : st === 2 ? 220 : 196, hz = (i: number) => root * 2 ** (scale[i] / 12);
-      if (s === 0 && this.bar % 2 === 0) { let p = Math.floor(r() * 5); this.phrase = Array.from({ length: len }, () => { p = Math.max(0, Math.min(7, p + Math.floor(r() * 5) - 2)); return r() < (st === 3 ? 0.35 : 0.62) ? p : -1; }); this.phrase[0] = 0; }
-      const n = this.phrase[s] ?? -1, chord = [0, 5, 3, 7][this.bar % 4];
-      if (st === 1) {
-        if (s === 0 || s === 6) this.tone(120, 0.16, 0.7, 'sine', t, 48, M);
-        if ([3, 5, 9, 10, 11].includes(s)) this.burst(0.05, 2600 + r() * 900, 0.35, 'bandpass', t, M);
-        this.burst(0.025, 7000, s % 3 === 0 ? 0.16 : 0.07, 'highpass', t, M);
-        if (s % 3 === 0) this.tone(root / 4 * 2 ** ([0, 0, 5, 3][this.bar % 4] / 12), dt * 2, 0.4, 'triangle', t, 0, M);
-        if (n >= 0) this.tone(hz(n) * 2, dt * 1.5, 0.15, 'sawtooth', t, 0, M);
-      } else if (st === 2) {
-        if (s % 8 === 0) this.tone(105, 0.18, 0.7, 'sine', t, 42, M); if (s % 8 === 4) this.burst(0.16, 1900, 0.3, 'bandpass', t, M); if (s % 2 === 0) this.burst(0.03, 8000, 0.09, 'highpass', t, M);
-        if (s % 4 === 2 || s === 0) this.tone(root / 4 * 2 ** (chord / 12), dt * 2.4, 0.34, 'square', t, 0, M);
-        if (s === 0) for (const k of [0, 3, 7]) this.tone(root * 2 ** ((chord + k) / 12), dt * 15, 0.07, 'sawtooth', t, 0, M);
-        if (n >= 0 && s % 2 === 0) this.tone(hz(n) * 2, dt * 4, 0.12, 'triangle', t, 0, M);
-      } else {
-        if (s === 0) { this.tone(root / 2, dt * 17, 0.24, 'triangle', t, 0, M); this.tone(root * 0.75, dt * 17, 0.12, 'triangle', t, 0, M); }
-        if (s === 0 || s === 10) this.tone(85, 0.4, 0.4, 'sine', t, 50, M);
-        if (n >= 0) { this.tone(hz(n), dt * 4, 0.24, 'triangle', t, 0, M); if (r() > 0.6) this.tone(hz(Math.min(7, n + 1)), 0.1, 0.12, 'triangle', t + dt * 0.5, 0, M); }
-      }
-      this.next += dt; this.step++;
-      if (this.step % len === 0) this.bar++;
-    }
-  }
 }
