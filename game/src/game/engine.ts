@@ -77,7 +77,7 @@ export class Game {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.r.outputColorSpace = THREE.SRGBColorSpace; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1;
     this.r.shadowMap.type = THREE.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
-    this.world = new World(); this.far = [210, 280, 360, 470][this.gfx.q];
+    this.world = new World(); this.far = [210, 280, 430, 580][this.gfx.q];
     this.sky = new Sky(this.r, this.far); this.scene.fog = this.sky.fog; this.scene.environmentIntensity = 0.6;
     this.weather = new Weather(this.scene, Math.max(1, this.gfx.q));
     this.weather.thunder = () => { this.sound.thunder(); this.shake = Math.max(this.shake, 0.22); };
@@ -134,7 +134,7 @@ export class Game {
   toggleMute() { this.sound.mute(!this.sound.muted); this.emit(); }
   private applyGfx() {
     const g = this.gfx, q = g.q;
-    this.far = (this.touch ? [190, 250, 320, 400] : [210, 280, 360, 470])[q];
+    this.far = (this.touch ? [190, 250, 360, 460] : [210, 280, 430, 580])[q];
     const sh = g.shadows && q >= 1; this.r.shadowMap.enabled = sh; this.sky.sun.castShadow = sh;
     const sm = this.touch ? (q >= 2 ? 1024 : 768) : q >= 3 ? 2048 : q >= 2 ? 1536 : 1024; this.post.mobile = this.touch;
     if (this.sky.sun.shadow.mapSize.x !== sm) { this.sky.sun.shadow.mapSize.set(sm, sm); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; }

@@ -3,7 +3,7 @@ const spartacus = require('@sparticuz/chromium').default;
 const fs = require('fs');
 (async () => {
   const browser = await pw.launch({ executablePath: await spartacus.executablePath(), args: [...spartacus.args, '--use-gl=angle', '--use-angle=swiftshader'], headless: true, timeout: 60000 });
-  const page = await (await browser.newContext({ viewport: { width: 1024, height: 576 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 160)));
   page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('PCFSoft')) errors.push(m.text().slice(0, 160)); });
@@ -20,7 +20,7 @@ const fs = require('fs');
   await page.evaluate(() => { const g = window.game; g.play(false); g.setCtl({ footSeen: true, carSeen: true }); g.openGarage(); });
   await page.waitForTimeout(800);
   await page.evaluate(() => { const g = window.game; g.garageSet({ kind: 'samand' }); g.closeGarage(); g.driveFromGarage(); });
-  await page.mouse.click(512, 400);
+  await page.mouse.click(320, 220);
   await page.waitForTimeout(600);
   const st0 = await page.evaluate(() => { const g = window.game; return { n: g.sound.stationCount, name: g.sound.stationName() }; });
   const offs = [];

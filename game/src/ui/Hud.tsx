@@ -37,6 +37,7 @@ export function Hud({ h, game, touch }: { h: H; game: Game; touch: boolean }) {
           <div className="mt-1.5 flex gap-1.5"><Bar v={h.hp} c={h.hp < 30 ? '#ff5a3c' : '#6fcf62'} label="سلامت" />{h.armor > 0 && <Bar v={h.armor} c="#8fc7ff" label="زره" />}</div>
           {h.inCar && <div className="ink mt-1 flex items-baseline justify-between text-sm font-bold"><span>{h.carName}</span><span className="num"><b className="font-display text-xl font-normal">{fa(h.speed)}</b> ک‌م</span></div>}
           {h.inCar && <div className="mt-1 flex"><Bar v={h.carHp * 100} c={h.carHp < 0.35 ? '#ff5a3c' : '#ffc93c'} label="سلامت خودرو" /></div>}
+          <div className="ink mt-1 text-[10px] opacity-70">نقشهٔ سن‌آندرس · نسخهٔ ۸</div>
         </div>
 
         {/* score, money, weather, wanted */}

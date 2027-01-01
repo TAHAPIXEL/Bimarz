@@ -912,6 +912,18 @@ export class World {
     g.fillStyle = '#6f7a78'; g.beginPath(); g.ellipse(STADIUM.x, STADIUM.z, 56, 44, 0, 0, 7); g.fill(); g.fillStyle = '#5aa056'; g.beginPath(); g.ellipse(STADIUM.x, STADIUM.z, 30, 20, 0, 0, 7); g.fill();
     g.fillStyle = '#8b908e'; for (const [dx, dz] of [[-20, -18], [0, -18], [20, -18], [-20, 2], [0, 2], [20, 2]]) { g.beginPath(); g.arc(REFINERY.x + dx, REFINERY.z + dz, 7, 0, 7); g.fill(); }
     g.strokeStyle = '#ff78b8'; g.lineWidth = 3; g.beginPath(); g.arc(WHEEL.x, WHEEL.z, 9, 0, 7); g.stroke();
+    // region labels — the San Andreas atlas view
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    for (const [t, x, z, s] of [
+      ['لس سانتوس', 0, 16, 46], ['سن فیرو', -492, 224, 40], ['لاس بنتوراس', 576, -456, 40],
+      ['ماونت چیلیاد', -620, 470, 34], ['بون کانتی', 560, -700, 34], ['رد کانتی', 300, -60, 34],
+      ['فلینت کانتی', -560, 430, 34], ['تیرا روبادا', -588, -120, 34], ['سنتا ماریا بیچ', 0, 330, 30],
+      ['انجل پاین', -780, 560, 28], ['پالومینو کریک', 620, 60, 28], ['اقیانوس', -860, -760, 36], ['اقیانوس', 860, 240, 36],
+    ] as [string, number, number, number][]) {
+      g.font = `bold ${s}px Vazirmatn, Vazir, sans-serif`;
+      g.lineWidth = Math.max(4, s / 7); g.strokeStyle = 'rgba(246,242,230,.92)'; g.strokeText(t, x, z);
+      g.fillStyle = 'rgba(30,26,22,.85)'; g.fillText(t, x, z);
+    }
     this.map = cv;
   }
 }
