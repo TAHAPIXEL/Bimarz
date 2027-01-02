@@ -5,7 +5,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { N8AOPass } from 'n8ao';
 import { G } from './materials';
+import { glowTexture } from './textures';
 
 export interface Gfx { q: number; bloom: boolean; refl: boolean; shadows: boolean; scale: number; weather: string; }
 export const GFX_DEFAULT: Gfx = { q: 2, bloom: true, refl: true, shadows: true, scale: 1, weather: 'auto' };
@@ -13,18 +15,25 @@ export const GFX_LABELS = ['سبک', 'متعادل', 'بالا', 'حداکثر']
 const PLANE = 0.06, LAYER = 2;
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.06 }, uCon: { value: 1.04 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.32 }, uGrain: { value: 0.022 }, uFlash: { value: 0 }, uTime: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uSat: { value: 1.06 }, uCon: { value: 1.04 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.32 }, uGrain: { value: 0.022 }, uFlash: { value: 0 }, uTime: { value: 0 }, uWarm: { value: 0 }, uCA: { value: 0.0013 }, uBlur: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float uSat, uCon, uVig, uGrain, uFlash, uTime; uniform vec3 uTint; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uSat, uCon, uVig, uGrain, uFlash, uTime, uWarm, uCA, uBlur; uniform vec3 uTint; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 q = vUv - 0.5; float r2 = dot(q, q);
+      vec2 ca = q * uCA * (0.7 + r2 * 2.4);
+      vec3 c = vec3(texture2D(tDiffuse, vUv + ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ca).b);
+      if (uBlur > 0.001) { // shallow radial soft focus: cinematic look for the garage / showroom
+        vec3 b = vec3(0.0);
+        for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708; b += texture2D(tDiffuse, vUv + vec2(cos(a), sin(a)) * (0.004 + r2 * 0.012) * uBlur).rgb; }
+        c = mix(c, b * 0.25, smoothstep(0.04, 0.3, r2) * uBlur);
+      }
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(vec3(l), c, uSat);
       c = (c - 0.5) * uCon + 0.5;
       c *= uTint;
-      vec2 q = vUv - 0.5;
+      c = mix(c, c * vec3(1.09, 0.985, 0.87) + vec3(0.03, 0.01, -0.008), uWarm); // golden-hour warmth
       c *= 1.0 - uVig * dot(q, q) * 1.7;
       c += (rnd(vUv * 900.0 + fract(uTime) * 40.0) - 0.5) * uGrain;
       c += vec3(0.72, 0.8, 1.0) * uFlash * 0.3 * (0.4 + l);
@@ -46,12 +55,16 @@ export class Post {
   active = false; wetAmount = 0; mobile = false;
   private w = 1; private h = 1; private dpr = 1; private gfx: Gfx = { ...GFX_DEFAULT }; private key = '';
   private scenePass: RenderPass | null = null;
-  private bloom: UnrealBloomPass | null = null; private fxaa: ShaderPass | null = null; private grade: ShaderPass | null = null;
+  private bloom: UnrealBloomPass | null = null; private fxaa: ShaderPass | null = null; private grade: ShaderPass | null = null; private ssao: N8AOPass | null = null;
+  /** Sun glare (lens-flare style) drawn at the sun direction; excluded from planar reflections via layer 3. */
+  glare: THREE.Sprite; private glareMat: THREE.SpriteMaterial;
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     this.reflRT = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, depthBuffer: true, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.reflRT.texture.colorSpace = THREE.NoColorSpace;
     this.reflCam.layers.set(0); this.reflCam.matrixAutoUpdate = true;
-    camera.layers.enable(LAYER);
+    camera.layers.enable(LAYER); camera.layers.enable(3);
+    this.glareMat = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffd9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false });
+    this.glare = new THREE.Sprite(this.glareMat); this.glare.scale.setScalar(170); this.glare.renderOrder = 8; this.glare.layers.set(3); this.scene.add(this.glare);
   }
   setSize(w: number, h: number, dpr: number) {
     this.w = w; this.h = h; this.dpr = dpr;
@@ -62,16 +75,22 @@ export class Post {
     G.res.value.set(w * dpr, h * dpr);
   }
   /** Rebuild passes only when the configuration actually changes. */
-  configure(gfx: Gfx, night: number) {
+  configure(gfx: Gfx, night: number, hour = 12) {
     this.gfx = gfx;
     G.res.value.set(this.w * this.dpr, this.h * this.dpr);
-    const key = `${gfx.q}|${gfx.bloom}|${gfx.refl}|${gfx.scale}`;
+    const warm = Math.max(Math.max(0, 1 - Math.abs(hour - 6.4) / 1.15), Math.max(0, 1 - Math.abs(hour - 17.6) / 1.3));
+    const key = `${gfx.q}|${gfx.bloom}|${gfx.refl}|${gfx.scale}|${gfx.q >= 2 && !this.mobile ? 'ao' : 'noao'}`;
     if (key !== this.key) {
-      this.key = key; this.composer?.dispose(); this.composer = null; this.bloom = null; this.fxaa = null; this.grade = null;
+      this.key = key; this.composer?.dispose(); this.composer = null; this.bloom = null; this.fxaa = null; this.grade = null; this.ssao = null;
       if (gfx.q >= 1) {
         const rt = new THREE.WebGLRenderTarget(Math.max(2, Math.round(this.w * this.dpr)), Math.max(2, Math.round(this.h * this.dpr)), { type: THREE.HalfFloatType, samples: gfx.q >= 2 ? 4 : 0 });
         const c = new EffectComposer(this.renderer, rt);
         this.scenePass = new RenderPass(this.scene, this.camera); c.addPass(this.scenePass);
+        if (gfx.q >= 2 && !this.mobile) {
+          this.ssao = new N8AOPass(this.scene, this.camera, this.w, this.h);
+          Object.assign(this.ssao.configuration, { kernelRadius: 0.85, halfRes: true, aoSamples: 16, denoiseSamples: 4, denoiseRadius: 14, blendMode: 'multiply' as const });
+          c.addPass(this.ssao);
+        }
         if (gfx.bloom) { this.bloom = new UnrealBloomPass(new THREE.Vector2(this.w, this.h).multiplyScalar(this.mobile ? 0.5 : 1), 0.3, 0.55, 0.82); c.addPass(this.bloom); }
         c.addPass(new OutputPass());
         if (gfx.q < 3) { this.fxaa = new ShaderPass(FXAAShader); this.fxaa.material.uniforms.resolution.value.set(1 / Math.max(1, this.w * this.dpr), 1 / Math.max(1, this.h * this.dpr)); c.addPass(this.fxaa); }
@@ -79,9 +98,9 @@ export class Post {
         this.composer = c; c.setPixelRatio(this.dpr); c.setSize(this.w, this.h);
       }
     }
-    if (this.bloom) this.bloom.strength = (0.2 + night * 0.4) * (gfx.q >= 3 ? 1.15 : 1);
+    if (this.bloom) this.bloom.strength = (0.2 + night * 0.4 + warm * 0.12) * (gfx.q >= 3 ? 1.15 : 1);
     const g = this.grade;
-    if (g) { g.uniforms.uSat.value = 1.02 + night * 0.05; g.uniforms.uCon.value = 1.045; g.uniforms.uVig.value = 0.28 + night * 0.1; g.uniforms.uGrain.value = 0.02; g.uniforms.uTint.value.setRGB(1 + night * 0.02, 1 + night * 0.0, 1 + night * 0.06); }
+    if (g) { g.uniforms.uSat.value = 1.02 + night * 0.05; g.uniforms.uCon.value = 1.045; g.uniforms.uVig.value = 0.28 + night * 0.1; g.uniforms.uGrain.value = 0.02; g.uniforms.uTint.value.setRGB(1 + night * 0.02, 1 + night * 0.0, 1 + night * 0.06); g.uniforms.uWarm.value = warm * Math.max(0, 0.85 - night * 0.8); g.uniforms.uCA.value = 0.0011 + night * 0.001; }
   }
   private renderReflection() {
     const cam = this.camera, mc = this.reflCam, r = this.renderer;
@@ -106,9 +125,19 @@ export class Post {
     const sh = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
     r.setRenderTarget(this.reflRT); r.clear(); r.render(this.scene, mc); r.setRenderTarget(null); r.shadowMap.autoUpdate = sh;
   }
+  /** Place the sun glare along the sun direction; opacity rises when the camera faces it. */
+  setSun(dir: THREE.Vector3, intensity: number, cloud: number) {
+    const m = this.glareMat; if (intensity <= 0.03 || m.opacity === 0 && intensity <= 0.03) { m.opacity = 0; return; }
+    const cam = this.camera; cam.updateMatrixWorld();
+    this.glare.position.setFromMatrixPosition(cam.matrixWorld).addScaledVector(dir, 320);
+    const facing = Math.max(0, _v1.set(0, 0, -1).applyQuaternion(cam.quaternion).dot(dir));
+    m.opacity = Math.min(0.72, intensity * 0.22) * facing * facing * (1 - cloud * 0.8);
+  }
   /** Call once per frame after all gameplay updates. */
   render(wet: number, flash: number, time: number) {
     this.wetAmount = wet;
+    if (this.ssao) this.ssao.enabled = true;
+    if (this.grade) this.grade.uniforms.uBlur.value = 0;
     const wantRefl = this.gfx.refl && wet > 0.05;
     if (wantRefl) this.renderReflection();
     G.reflOn.value = wantRefl ? Math.min(1, (wet - 0.04) / 0.45) * 0.95 : 0;
@@ -122,11 +151,13 @@ export class Post {
   renderOther(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number) {
     G.reflOn.value = 0;
     if (!this.composer || !this.scenePass) { this.renderer.setRenderTarget(null); this.renderer.render(scene, camera); return; }
+    if (this.ssao) this.ssao.enabled = false;
+    if (this.grade) this.grade.uniforms.uBlur.value = 1;
     this.scenePass.scene = scene; this.scenePass.camera = camera;
     const strength = this.bloom?.strength ?? 0; if (this.bloom) this.bloom.strength = 0.08;
     if (this.grade) { this.grade.uniforms.uFlash.value = 0; this.grade.uniforms.uTime.value = time; }
     this.composer.render();
     this.scenePass.scene = this.scene; this.scenePass.camera = this.camera; if (this.bloom) this.bloom.strength = strength;
   }
-  dispose() { this.composer?.dispose(); this.reflRT.dispose(); }
+  dispose() { this.composer?.dispose(); this.reflRT.dispose(); this.glareMat.dispose(); }
 }

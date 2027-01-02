@@ -133,6 +133,7 @@ export class World {
     for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) this.block(i, j);
     for (let j = 0; j < 4; j++) for (let i = 0; i < 5; i++) this.sfBlock(i, j);
     for (let j = 0; j < 3; j++) for (let i = 0; i < 5; i++) this.lvBlock(i, j);
+    this.streets();
     this.outskirts();
     this.finish();
     this.drawMap();
@@ -526,6 +527,10 @@ export class World {
       this.lamp(cx + 24.2, cz + s, 1, 0); this.lamp(cx - 24.2, cz + s, -1, 0);
     }
     const g = this.chunk(cx, cz).props;
+    // street furniture: benches, bins, hydrants (merged into the block chunk)
+    if (zone !== 'port' && r() > 0.35) { const bx = cx - 14 + r() * 7; g.box(bx, 0.45, cz + 22.7, 2.2, 0.09, 0.5, 0x8a5a34); g.box(bx, 0.22, cz + 22.95, 2.2, 0.42, 0.07, 0x8a5a34); g.box(bx - 0.9, 0.28, cz + 22.7, 0.09, 0.4, 0.5, 0x55555a); g.box(bx + 0.9, 0.28, cz + 22.7, 0.09, 0.4, 0.5, 0x55555a); }
+    if (r() > 0.5) g.cyl(cx + 15, 0.14, cz - 22.6, 0.3, 0.24, 0.72, 8, 0x3e5b48);
+    if (r() > 0.6) { g.cyl(cx + 22.5, 0.13, cz + 12 + r() * 6, 0.13, 0.11, 0.6, 6, 0xc23b2a); g.cyl(cx + 22.5, 0.79, cz + 12, 0.17, 0.12, 0.13, 6, 0xc23b2a); }
     if (zone !== 'port' && zone !== 'old') for (const s of [-20, 0, 20]) {
       const put = (x: number, z: number) => (zone === 'home' ? this.tree(x, z, seed()) : this.palm(x, z, 5.5 + r() * 2.5, seed()));
       put(cx + s, cz + 23.6); put(cx + s, cz - 23.6);
@@ -668,6 +673,46 @@ export class World {
       for (let k = 0; k < 10; k++) this.glowGeo.box(cx + Math.sin((k / 10) * 6.283) * 3, 15.4, cz + Math.cos((k / 10) * 6.283) * 3, 0.5, 0.5, 0.5, k % 2 ? 0xffd27a : 0xff5aa8, 0, 1, true);
       this.pearls.push({ x: cx + 6, z: cz });
     }
+  }
+  /** Street infrastructure across San Andreas: power poles with sagging cables and traffic lights. */
+  private streets() {
+    const drop = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, col: number) => {
+      const mx = (ax + bx) / 2, my = (ay + by) / 2 - 0.55, mz = (az + bz) / 2;
+      for (const [px, py, pz, qx, qy, qz] of [[ax, ay, az, mx, my, mz], [mx, my, mz, bx, by, bz]] as number[][]) {
+        const cxm = (px + qx) / 2, czm = (pz + qz) / 2, len = Math.hypot(qx - px, qz - pz) || 0.01, gg = this.chunk(cxm, czm).props;
+        if (Math.abs(qx - px) >= Math.abs(qz - pz)) gg.box(cxm, (py + qy) / 2, czm, len + 0.2, 0.055, 0.055, col);
+        else gg.box(cxm, (py + qy) / 2, czm, 0.055, 0.055, len + 0.2, col);
+      }
+    };
+    const run = (x0: number, z0: number, dx: number, dz: number, n: number) => {
+      const col = 0x2c2a28;
+      for (let k = 0; k < n; k++) {
+        const x = x0 + dx * k * 48, z = z0 + dz * k * 48, y = 7.2, g = this.chunk(x, z).props;
+        g.cyl(x, 0, z, 0.14, 0.1, y, 6, 0x6b5d4f);
+        if (Math.abs(dx) > 0) g.box(x, y, z, 0.14, 0.14, 1.7, 0x6b5d4f); else g.box(x, y, z, 1.7, 0.14, 0.14, 0x6b5d4f);
+        this.addBox(x - 0.28, z - 0.28, x + 0.28, z + 0.28, y);
+        if (k < n - 1) { const nx = x0 + dx * (k + 1) * 48, nz = z0 + dz * (k + 1) * 48; drop(x, y - 0.35, z, nx, y - 0.35, nz, col); drop(x, y - 0.75, z, nx, y - 0.75, nz, col); }
+      }
+    };
+    run(-265, -240, 0, 1, 10); run(-265 + 18, -240, 0, 1, 10);            // ring west (both sides)
+    run(-240, -265, 1, 0, 10); run(-240, -265 + 18, 1, 0, 10);            // ring south
+    run(-648, -409, 1, 0, 9); run(264, -409, 1, 0, 10); run(-597, -384, 0, 1, 10); run(425, -494, 1, 0, 7); // highways & LV strip
+    const tlight = (x: number, z: number, dir: 0 | 1, red: boolean) => {
+      const g = this.chunk(x, z).props;
+      g.cyl(x, 0, z, 0.11, 0.09, 5.3, 6, 0x3c4144);
+      this.addBox(x - 0.24, z - 0.24, x + 0.24, z + 0.24, 5.3);
+      const ax = dir === 0 ? (x > 0 ? -3.2 : 3.2) : 0, az = dir === 1 ? (z > 0 ? -3.2 : 3.2) : 0;
+      g.box(x + ax * 0.5, 5.15, z + az * 0.5, dir === 0 ? Math.abs(ax) : 0.16, 0.15, dir === 1 ? Math.abs(az) : 0.16, 0x3c4144);
+      const hx = x + ax, hz = z + az;
+      g.box(hx, 4.62, hz, 0.3, 0.95, 0.26, 0x23262a);
+      this.glowGeo.box(hx, 4.88, hz + 0.15, 0.13, 0.13, 0.06, red ? 0xff3524 : 0x2a0f0c, 0, 1, true);
+      this.glowGeo.box(hx, 4.62, hz + 0.15, 0.13, 0.13, 0.06, 0x3a3005, 0, 1, true);
+      this.glowGeo.box(hx, 4.36, hz + 0.15, 0.13, 0.13, 0.06, red ? 0x0c2a10 : 0x2fe06a, 0, 1, true);
+    };
+    tlight(-266, -201, 1, true); tlight(246, -201, 1, false); tlight(-266, -119, 1, false); tlight(246, -119, 1, true);
+    tlight(-9, -266, 0, true); tlight(9, 246, 0, false);
+    tlight(-538, 97, 0, true); tlight(-447, 287, 0, false);
+    tlight(509, -464, 0, false); tlight(643, -464, 0, true);
   }
   private lenj(x: number, z: number, rot: number) { // traditional wooden dhow
     const h = new Geo();

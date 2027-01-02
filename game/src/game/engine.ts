@@ -14,7 +14,7 @@ import { glowTexture } from './textures';
 import { angDiff, clamp, damp, dist2, fa, faNum, pick, rand, type P2 } from './util';
 import { Fleet, stepVehicle, steerTo, Vehicle, type Kind } from './vehicles';
 import { Weather, WEATHER_NAME, seasonOfDoy, type WeatherKind, type WeatherMode } from './weather';
-import { pois, SEA, World } from './world';
+import { pois, SEA, World, flatCity } from './world';
 
 export type Mode = 'menu' | 'play' | 'paused' | 'map' | 'shop' | 'down' | 'result' | 'brief' | 'garage' | 'cutscene' | 'guide';
 export interface Ctl { steer: 'stick' | 'buttons'; footSeen: boolean; carSeen: boolean }
@@ -66,6 +66,9 @@ export class Game {
   private autoScale = 1; private fps = 60; private fpsT = 0; private far = 300; private w = 1; private h = 1; private down: 'wasted' | 'busted' | null = null; private result: Hud['result'] = null; private shop: Hud['shop'] = null; private disposed = false;
   private brief: (Brief & { m: Mission }) | null = null; private card: Hud['card'] = null; private wasWet = false; private wasSnow = false; private wKind: WeatherKind = 'clear'; private dprNow = 1;
   private room: Showroom | null = null; private garageFrom: Mode = 'menu'; cockpit = false; private lookOff = 0; private lookUp = -0.06;
+  /** real night lights: the player's headlights, a street-lamp aura and the LV strip neons */
+  private headlight = new THREE.SpotLight(0xffeecb, 0, 58, 0.6, 0.5, 1.3); private aura = new THREE.PointLight(0xffd9a0, 0, 36, 1.8);
+  private neons: THREE.PointLight[] = [];
   private onKey: (e: KeyboardEvent) => void; private offKey: (e: KeyboardEvent) => void; private onVis: () => void; private onResize: () => void; private onLeave: () => void;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -76,12 +79,15 @@ export class Game {
     this.gfx = this.loadGfx();
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.r.outputColorSpace = THREE.SRGBColorSpace; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1;
-    this.r.shadowMap.type = THREE.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
+    this.r.shadowMap.type = THREE.PCFShadowMap; this.r.shadowMap.autoUpdate = false;
     this.world = new World(); this.far = [210, 280, 430, 580][this.gfx.q];
     this.sky = new Sky(this.r, this.far); this.scene.fog = this.sky.fog; this.scene.environmentIntensity = 0.6;
     this.weather = new Weather(this.scene, Math.max(1, this.gfx.q));
     this.weather.thunder = () => { this.sound.thunder(); this.shake = Math.max(this.shake, 0.22); };
     this.crowd = new Crowd(); this.fleet = new Fleet(glowTexture(), this.gfx.q); this.post = new Post(this.r, this.scene, this.cam);
+    this.headlight.visible = false; this.headlight.target.position.set(0, 0, -1); this.scene.add(this.headlight, this.headlight.target);
+    this.aura.visible = false; this.scene.add(this.aura);
+    for (const [i, c2] of [0xffd27a, 0xff5aa8, 0x7ad8ff, 0xffd27a, 0x7ad8ff].entries()) { const l = new THREE.PointLight(c2, 0, 62, 1.7); l.position.set(480 + i * 64, 7.5, -451); l.visible = false; this.scene.add(l); this.neons.push(l); }
     this.sound.setTracks(RADIO_STATIONS.map((x) => x.url), RADIO_STATIONS.map((x) => x.name));
     this.mk = new Marker(0xffc93c); this.storyMk = new Marker(0xffc93c);
     this.scene.add(this.world.group, this.sky.group, this.crowd.group, this.fleet.group, this.fx.points, this.fx.lines, this.fx.skids, this.heli, this.mk.group, this.storyMk.group);
@@ -136,8 +142,13 @@ export class Game {
     const g = this.gfx, q = g.q;
     this.far = (this.touch ? [190, 250, 360, 460] : [210, 280, 430, 580])[q];
     const sh = g.shadows && q >= 1; this.r.shadowMap.enabled = sh; this.sky.sun.castShadow = sh;
-    const sm = this.touch ? (q >= 2 ? 1024 : 768) : q >= 3 ? 2048 : q >= 2 ? 1536 : 1024; this.post.mobile = this.touch;
-    if (this.sky.sun.shadow.mapSize.x !== sm) { this.sky.sun.shadow.mapSize.set(sm, sm); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; }
+    // shadow quality follows the chosen tier exactly; changing size needs a map reset
+    const ext = this.touch ? [36, 48, 58, 66][q] : [42, 58, 70, 82][q];
+    const sm = this.touch ? (q >= 2 ? 1536 : 1024) : [1024, 2048, 2048, 4096][q]; this.post.mobile = this.touch;
+    const sunSh = this.sky.sun.shadow;
+    if (sunSh.mapSize.x !== sm) { sunSh.mapSize.set(sm, sm); sunSh.map?.dispose(); sunSh.map = null; }
+    sunSh.camera.left = sunSh.camera.bottom = -ext; sunSh.camera.right = sunSh.camera.top = ext; sunSh.camera.updateProjectionMatrix();
+    sunSh.radius = q >= 2 ? 3.4 : 2.4;
     this.sky.setFar(this.far);
     this.fleet.mobile = this.touch; this.fleet.setQuality(q); this.fleet.setShadows(sh); this.fleet.setReflections(g.bloom && q >= 2);
     this.crowd.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = sh; });
@@ -808,7 +819,18 @@ export class Game {
   draw(dt: number) {
     if (dt > 0) this.updateCamera(dt); const cam = { x: this.cx, z: this.cz }, t = this.t, me = this.me, play = this.mode !== 'menu'; this.sky.update({ hour: this.hour, doy: this.doy, t, cloud: this.weather.cloud, flash: this.weather.flash, cam: { x: this.cx, y: this.cy, z: this.cz }, fogScale: this.weather.fogScale() });
     this.sky.updateEnv(this.hour, this.weather.cloud, dt || 0.016); if (this.sky.envTexture && this.scene.environment !== this.sky.envTexture) this.scene.environment = this.sky.envTexture;
-    this.r.toneMappingExposure = 1.02 + this.sky.night * 0.16; this.post.configure(this.gfx, this.sky.night);
+    this.r.toneMappingExposure = 1.02 + this.sky.night * 0.16; this.post.configure(this.gfx, this.sky.night, this.hour);
+    this.post.setSun(this.sky.sunDir, this.sky.sun.intensity, this.weather.cloud);
+    const night = this.sky.night, pv = me.car;
+    if (pv && night > 0.25 && play && !pv.spec.boat) {
+      this.headlight.visible = this.gfx.q >= 1; const sx = Math.sin(pv.h), sz = Math.cos(pv.h);
+      this.headlight.position.set(pv.x + sx * pv.spec.L * 0.45, pv.y + pv.spec.H * 0.6, pv.z + sz * pv.spec.L * 0.45);
+      this.headlight.target.position.set(pv.x + sx * 24, pv.y + 0.3, pv.z + sz * 24);
+      this.headlight.intensity = 260 * night;
+    } else this.headlight.visible = false;
+    if (night > 0.3 && play && flatCity(me.x, me.z)) { this.aura.visible = this.gfx.q >= 1; this.aura.position.set(me.x, (pv ? pv.y : me.y) + 7, me.z); this.aura.intensity = 15 * night; } else this.aura.visible = false;
+    const neonOn = night > 0.2 && this.gfx.q >= 1;
+    for (const l of this.neons) { l.visible = neonOn; l.intensity = neonOn ? 220 * night : 0; }
     this.world.update(t, this.sky.night, cam, this.far);
     const hid = this.mode === 'menu' ? this.peds.filter((p) => p !== me) : this.peds; const G_ = (x: number, z: number) => this.world.groundH(x, z); this.crowd.render(hid, dt, G_, cam, Math.min(135, this.far)); this.fleet.render(this.cars, t, this.sky.night, cam, this.far, this.world);
     let b = 0, l = 0; const D = this.dummy, put = (m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, hex: number) => { D.position.set(x, y, z); D.rotation.set(0, t * 1.8, 0); D.scale.set(sx, sy, sz); D.updateMatrix(); m.setMatrixAt(i, D.matrix); m.setColorAt(i, this.kol.setHex(hex)); };
